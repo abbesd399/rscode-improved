@@ -23,7 +23,7 @@ use crate::markers::{ERROR, HINT, INFO, Marker, WARNING};
 
 const UI_FONT: &str = ".SystemUIFont";
 /// cornerRadius-large.
-pub(super) const RADIUS: f32 = 8.;
+pub(super) const RADIUS: f32 = 14.;
 /// sash.ts `size`, centered on the widget's edges.
 const SASH_SIZE: f32 = 4.;
 /// contentHoverWidget.ts `minimumSize`'s width.
@@ -155,14 +155,23 @@ impl Workbench {
             .when(measured.is_none(), |widget| widget.invisible())
             .when(high_contrast, |widget| widget.bg(self.color("editorHoverWidget.background")))
             .when(!high_contrast, |widget| {
-                // --vscode-shadow-lg under frostedGlass.css's `.monaco-resizable-hover`.
-                widget.child(self.frosted_glass("editorHoverWidget.background", RADIUS)).shadow(vec![BoxShadow {
-                    color: rgba(0x00000024).into(),
-                    offset: point(px(0.), px(0.)),
-                    blur_radius: px(12.),
-                    spread_radius: px(0.),
-                    inset: false,
-                }])
+                // custom-vscode.css: deep shadow + purple halo under hover tooltip.
+                widget.child(self.frosted_glass("editorHoverWidget.background", RADIUS)).shadow(vec![
+                    BoxShadow {
+                        color: rgba(0x00000094).into(),
+                        offset: point(px(0.), px(7.)),
+                        blur_radius: px(16.),
+                        spread_radius: px(0.),
+                        inset: false,
+                    },
+                    BoxShadow {
+                        color: rgba(0xcba6f724).into(),
+                        offset: point(px(0.), px(0.)),
+                        blur_radius: px(6.),
+                        spread_radius: px(0.),
+                        inset: false,
+                    },
+                ])
             })
             .on_mouse_move(cx.listener(|workbench, event: &MouseMoveEvent, window, cx| {
                 workbench.content_hover_mouse_moved(MouseTarget::Widget, event.position, event.modifiers, event.pressed_button.is_some(), window, cx);
@@ -186,7 +195,8 @@ impl Workbench {
             // workbench.css `[tabindex="0"]:focus`: a 1px focusBorder outline inside the focused widget.
             .when(focused, |widget| widget.child(div().absolute().inset_0().rounded(px(RADIUS - 1.)).border_1().border_color(self.color("focusBorder"))))
             .when_some(user_size.map(|(width, height)| Size { width, height }).or(measured), |widget, drawn| widget.children(self.content_hover_sashes(drawn, above, limits, cx)));
-        let widget = widget.with_animation(("content-hover-fade-in", self.content_hover.shows), Animation::new(Duration::from_millis(100)), |widget, delta| widget.opacity(delta));
+        let ease = |t: f32| 1. - (1. - t).powi(3);
+        let widget = widget.with_animation(("content-hover-fade-in", self.content_hover.shows), Animation::new(Duration::from_millis(160)).with_easing(ease), |widget, delta| widget.opacity(delta));
         Some(deferred(widget).with_priority(1).into_any_element())
     }
 

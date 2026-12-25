@@ -988,11 +988,18 @@ impl Workbench {
                 .text_size(px(13.))
                 .line_height(px(19.))
                 .text_color(foreground)
-                .bg(self.color("editorWidget.background"))
+                .bg(gpui::linear_gradient(
+                    180.,
+                    gpui::linear_color_stop(gpui::rgb(0x2e303e), 0.),
+                    gpui::linear_color_stop(gpui::rgb(0x1e1f29), 1.),
+                ))
                 .border_1()
-                .border_color(self.color("widget.border"))
-                .rounded(px(8.))
-                .shadow(vec![BoxShadow { color: gpui::rgba(0x00000024).into(), offset: point(px(0.), px(0.)), blur_radius: px(SHADOW_BLUR), spread_radius: px(0.), inset: false }])
+                .border_color(gpui::rgba(0xcba6f740))
+                .rounded(px(12.))
+                .shadow(vec![
+                    BoxShadow { color: gpui::rgba(0x0000008c).into(), offset: point(px(0.), px(6.)), blur_radius: px(14.), spread_radius: px(0.), inset: false },
+                    BoxShadow { color: gpui::rgba(0xcba6f722).into(), offset: point(px(0.), px(0.)), blur_radius: px(5.), spread_radius: px(0.), inset: false },
+                ])
                 // A mouse down no focusable child took (no default prevented) leaves the focus on the document body;
                 // wordHighlighter.ts `onDidBlurEditorWidget` stops the highlights without a focused code editor.
                 .on_mouse_down(

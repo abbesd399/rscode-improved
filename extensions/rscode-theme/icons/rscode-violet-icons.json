@@ -38,6 +38,15 @@
     },
     "_rust": {
       "iconPath": "./rust.png"
+    },
+    "_asm": {
+      "iconPath": "./asm.png"
+    },
+    "_txt": {
+      "iconPath": "./txt.png"
+    },
+    "_pdf": {
+      "iconPath": "./pdf.png"
     }
   },
   "folder": "_folder",
@@ -63,7 +72,11 @@
     "tsx": "_ts",
     "json": "_json",
     "md": "_md",
-    "rs": "_rust"
+    "rs": "_rust",
+    "s": "_asm",
+    "asm": "_asm",
+    "txt": "_txt",
+    "pdf": "_pdf"
   },
   "languageIds": {
     "cpp": "_cpp",

@@ -3,7 +3,7 @@
 
 use std::time::Duration;
 
-use gpui::{AnyElement, BoxShadow, Context, Div, FontWeight, HighlightStyle, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, SharedString, canvas, StyledText, Task, Window, deferred, div, point, prelude::*, px};
+use gpui::{Animation, AnimationExt, AnyElement, BoxShadow, Context, Div, FontWeight, HighlightStyle, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, SharedString, canvas, StyledText, Task, Window, deferred, div, point, prelude::*, px};
 use serde_json::{Value, json};
 
 use super::Workbench;
@@ -19,7 +19,7 @@ use crate::suggest::CompletionItem;
 use crate::symbol_icons::completion_kind_icon;
 
 /// cornerRadius-large.
-const RADIUS: f32 = 8.;
+const RADIUS: f32 = 12.;
 /// `getLayoutInfo`: the default size shows 12 items; the widget keeps 22px from the window's edges.
 const VISIBLE_ITEMS: usize = 12;
 const DEFAULT_WIDTH: f32 = 430.;
@@ -439,9 +439,16 @@ impl Workbench {
             .flex_col()
             .overflow_hidden()
             .border(px(if high_contrast { 2. } else { 1. }))
-            .border_color(self.color("editorSuggestWidget.border"))
+            .border_color(if high_contrast { self.color("editorSuggestWidget.border") } else { gpui::rgba(0xcba6f73d).into() })
             .rounded(px(RADIUS))
-            .bg(self.color("editorSuggestWidget.background"))
+            .when(high_contrast, |widget| widget.bg(self.color("editorSuggestWidget.background")))
+            .when(!high_contrast, |widget| {
+                widget.bg(gpui::linear_gradient(
+                    180.,
+                    gpui::linear_color_stop(gpui::rgb(0x2b2d3c), 0.),
+                    gpui::linear_color_stop(gpui::rgb(0x1d1e28), 1.),
+                ))
+            })
             .text_color(self.foreground_or("editorSuggestWidget.foreground"))
             .font_family(font.family)
             .font_weight(font.weight)
@@ -451,8 +458,11 @@ impl Workbench {
             .occlude()
             .on_any_mouse_down(|_, _, cx| cx.stop_propagation())
             .when(!high_contrast, |widget| {
-                // `box-shadow: 0 2px 8px var(--vscode-widget-shadow)`; GPUI's blur radius is half the CSS blur.
-                widget.shadow(vec![BoxShadow { color: self.color("widget.shadow").into(), offset: point(px(0.), px(2.)), blur_radius: px(4.), spread_radius: px(0.), inset: false }])
+                // custom-vscode.css: deep elevation shadow + subtle purple rim glow.
+                widget.shadow(vec![
+                    BoxShadow { color: gpui::rgba(0x00000099).into(), offset: point(px(0.), px(8.)), blur_radius: px(20.), spread_radius: px(0.), inset: false },
+                    BoxShadow { color: gpui::rgba(0xcba6f724).into(), offset: point(px(0.), px(0.)), blur_radius: px(6.), spread_radius: px(0.), inset: false },
+                ])
             });
         if let Some(text) = text {
             widget = widget.flex_row().items_center().child(div().pl(px(22.)).child(text));
@@ -462,7 +472,18 @@ impl Workbench {
                 widget = widget.child(self.suggest_status_bar(font.size, item_height, window, cx));
             }
         }
-        let mut layer = div().absolute().top_0().left_0().child(widget);
+        let mut layer = div().absolute().top_0().left_0();
+        if self.is_motion_reduced() {
+            layer = layer.child(widget);
+        } else {
+            let ease = |t: f32| 1. - (1. - t).powi(3);
+            let slide_offset = if above { -6. } else { 6. };
+            layer = layer.child(widget.with_animation(
+                "suggest-widget-pop-in",
+                Animation::new(Duration::from_millis(140)).with_easing(ease),
+                move |widget, delta| widget.opacity(delta).top(px(top + slide_offset * (1. - delta))),
+            ));
+        }
         if let Some(limits) = limits {
             layer = layer.children(self.suggest_sashes(gpui::Bounds { origin: point(left, top), size: gpui::size(width, height) }, above, limits, cx));
         }

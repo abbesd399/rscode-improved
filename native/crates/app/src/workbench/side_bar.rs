@@ -110,15 +110,37 @@ impl Workbench {
                 let &(_, title) = containers.iter().find(|(id, _)| *id == command)?;
                 let view = self.compact_activity_view(command);
                 let active = view == self.side_bar_view;
-                let color = if active { self.color("activityBarTop.foreground") } else { self.color("activityBarTop.inactiveForeground") };
-                let hover_color = if active { color } else { self.foreground_or("modernTab.hoverForeground") };
+                let _ = (index, footer, &hover_group);
+                let color: Rgba = if active { gpui::rgb(0xcba6f7).into() } else { gpui::rgb(0x7f849c).into() };
+                let hover_color: Rgba = if active { color } else { gpui::rgb(0xcdd6f4).into() };
                 let tab = div()
                     .id(command)
                     .relative()
-                    .h(px(32.))
-                    .when(active, |tab| tab.child(self.connected_pane_tab_fill(index == 0, footer, Part::SideBar)))
-                    .when(!active, |tab| tab.child(self.inactive_pane_tab_hover(&hover_group, true)))
-                    .child(self.compact_activity_icon(command, color, hover_color).h(px(32.)));
+                    .h(px(26.))
+                    .min_w(px(28.))
+                    .px(px(4.))
+                    .rounded(px(8.))
+                    .border_1()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .when(active, |tab| {
+                        tab.bg(gpui::linear_gradient(
+                            135.,
+                            gpui::linear_color_stop(gpui::rgba(0xcba6f738), 0.),
+                            gpui::linear_color_stop(gpui::rgba(0x89b4fa1a), 1.),
+                        ))
+                        .border_color(gpui::rgba(0xcba6f75c))
+                        .shadow(vec![gpui::BoxShadow {
+                            color: gpui::rgba(0xcba6f72e).into(),
+                            offset: gpui::point(px(0.), px(0.)),
+                            blur_radius: px(6.),
+                            spread_radius: px(0.),
+                            inset: false,
+                        }])
+                    })
+                    .when(!active, |tab| tab.border_color(gpui::transparent_black()).hover(|t| t.bg(gpui::rgba(0xcba6f717)).border_color(gpui::rgba(0xcba6f72e))))
+                    .child(self.compact_activity_icon(command, color, hover_color).h(px(24.)));
                 let tab = self.action_bar_item(COMPACT_ACTIVITY_BAR, command, tab, cx);
                 Some(
                     self.activity_composite_item(tab, COMPACT_ACTIVITY_BAR, command, title, self.compact_activity_drag_icon(command), active, cx)
@@ -149,14 +171,17 @@ impl Workbench {
             tabs.push(self.action_bar_item(COMPACT_ACTIVITY_BAR, OVERFLOW_ITEM, overflow, cx).children(line).into_any_element());
         }
         // connectedPaneTabs.css: the strip's line under a header, over a footer; tabs.css `gap: 0` wins over padding.css's 2px.
-        let line = div().absolute().left_0().right_0().h(px(1.)).bg(self.connected_pane_tab_border(Part::SideBar));
+        let line = div().absolute().left_0().right_0().h(px(1.)).bg(gpui::rgba(0xcba6f71a));
         let line = if footer { line.top_0() } else { line.bottom_0() };
         let strip = div()
             .relative()
-            .h(px(32.))
+            .h(px(36.))
+            .px(px(6.))
+            .gap(px(4.))
             .flex_none()
             .flex()
-            .bg(self.tab_strip_background())
+            .items_center()
+            .bg(self.color("sideBar.background"))
             .on_mouse_down(MouseButton::Right, cx.listener(|workbench, event: &MouseDownEvent, window, cx| workbench.show_activity_bar_context_menu(event.position, window, cx)))
             .child(line)
             .child(size_tracker(self.compact_activity_bar.strip_bounds.clone()));

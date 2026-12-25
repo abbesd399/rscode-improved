@@ -34,7 +34,7 @@ const ROW_HEIGHT: f32 = 22.;
 const DETAIL_ROW_HEIGHT: f32 = 44.;
 /// quickInputList.ts `QuickInputItemDelegate.getHeight` of a `QuickPickSeparatorElement`.
 const HEADER_HEIGHT: f32 = 30.;
-const RADIUS: f32 = 8.;
+const RADIUS: f32 = 16.;
 /// Whether `Window::paint_backdrop_blur` blurs: only GPUI's Metal renderer reads what is behind. Elsewhere it paints the
 /// tint alone, and at `frosted_glass_opacity` the text under a widget showed sharp through its own.
 const BLURS_BACKDROP: bool = cfg!(target_os = "macos");
@@ -451,8 +451,11 @@ impl Workbench {
             .when(interactive, |widget| widget.child(self.quick_input_drag_tracker(cx)))
             .text_color(self.foreground_or("quickInput.foreground"))
             .when_some(self.theme.color("widget.border"), |widget, border| widget.border_1().border_color(border))
-            // --vscode-shadow-xl blurs 20px; GPUI's blur_radius is the sigma, half the CSS blur.
-            .shadow(vec![BoxShadow { color: rgba(0x00000026).into(), offset: point(px(0.), px(0.)), blur_radius: px(10.), spread_radius: px(0.), inset: false }])
+            // custom-vscode.css: deep elevation shadow + subtle purple ambient halo.
+            .shadow(vec![
+                BoxShadow { color: rgba(0x000000b8).into(), offset: point(px(0.), px(12.)), blur_radius: px(24.), spread_radius: px(0.), inset: false },
+                BoxShadow { color: rgba(0xcba6f720).into(), offset: point(px(0.), px(0.)), blur_radius: px(12.), spread_radius: px(0.), inset: false },
+            ])
             .when(interactive, |widget| widget.on_mouse_down_out(cx.listener(|workbench, _, window, cx| workbench.quick_input_focus_lost(window, cx))))
             .when(input.shows_title_bar(), |widget| widget.child(self.quick_input_title(&input, cx)))
             .when(input.description.as_ref().is_some_and(|description| !description.is_empty()), |widget| {
@@ -468,16 +471,24 @@ impl Workbench {
             .when(input.kind == Kind::QuickPick && input.hide_input, |widget| widget.track_focus(&self.quick_inputs.focus))
             // The quick widget's element takes the focus from the widget's own handle, so focus inside it keeps it shown.
             .when(input.kind == Kind::Widget, |widget| widget.track_focus(&self.quick_inputs.focus).children(self.icon_picker_quick_widget(width, window, cx)));
-        // quickInput.css: the open and close animations are `.modern-ui.monaco-enable-motion` ones.
-        if frosted || self.is_motion_reduced() {
-            return interactive.then(|| widget.into_any_element());
+        // vscode-script.js (`#command-blur`): dim backdrop behind the open Command Palette with smooth pop-in animation.
+        let overlay = div()
+            .absolute()
+            .inset_0()
+            .when(interactive, |overlay| overlay.child(div().absolute().inset_0().bg(rgba(0x0a0b107a))))
+            .child(widget);
+        if self.is_motion_reduced() {
+            return interactive.then(|| overlay.into_any_element());
         }
-        // GPUI has no element transforms, so the open (250ms) and close (150ms) animations fade without their 0.97/0.99 scale.
-        let ease = |t: f32| 1. - (1. - t).powi(4);
+        let ease = |t: f32| 1. - (1. - t).powi(3);
         let element = if interactive {
-            widget.with_animation(("quick-input-open", self.quick_inputs.opened), Animation::new(Duration::from_millis(250)).with_easing(ease), |widget, delta| widget.opacity(delta)).into_any_element()
+            overlay
+                .with_animation(("quick-input-open", self.quick_inputs.opened), Animation::new(Duration::from_millis(160)).with_easing(ease), |overlay, delta| overlay.opacity(delta))
+                .into_any_element()
         } else {
-            widget.with_animation(("quick-input-close", self.quick_inputs.opened), Animation::new(Duration::from_millis(150)).with_easing(ease), |widget, delta| widget.opacity(1. - delta)).into_any_element()
+            overlay
+                .with_animation(("quick-input-close", self.quick_inputs.opened), Animation::new(Duration::from_millis(130)).with_easing(ease), |overlay, delta| overlay.opacity(1. - delta))
+                .into_any_element()
         };
         Some(element)
     }

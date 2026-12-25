@@ -298,8 +298,12 @@ impl Workbench {
         }
         let icon_color = self.color("icon.foreground");
         let bar = (!self.editor_groups.drawing_inactive).then_some(EDITOR_ACTIONS);
-        let more = self.title_action(bar, "more", self.editor_title_more_button(icon_color, false, cx), cx);
-        let toolbar = div().flex_none().flex().items_center().children(self.editor_title_primary_actions(bar, icon_color, context, window, cx)).child(more);
+        let is_cpp = self.editors.active().is_some_and(|editor| super::cpp_intellisense::is_cpp_document(&editor.document().language_id, &editor.document().path));
+        let mut toolbar = div().flex_none().flex().items_center().pr(px(6.)).children(self.editor_title_primary_actions(bar, icon_color, context, window, cx));
+        if !is_cpp {
+            let more = self.title_action(bar, "more", self.editor_title_more_button(icon_color, false, cx), cx);
+            toolbar = toolbar.child(more);
+        }
         Some(match bar {
             Some(bar) => self.action_bar(bar, false, toolbar, cx),
             None => toolbar,
@@ -329,16 +333,39 @@ impl Workbench {
         if self.editor_groups.drawing_inactive {
             return actions;
         }
+        let is_cpp = self.editors.active().is_some_and(|editor| super::cpp_intellisense::is_cpp_document(&editor.document().language_id, &editor.document().path));
+        if is_cpp {
+            let run_btn = div()
+                .id("run-cpp-code")
+                .debug_selector(|| "run-cpp-code".into())
+                .w(px(26.))
+                .h(px(26.))
+                .rounded(px(8.))
+                .flex()
+                .items_center()
+                .justify_center()
+                .cursor_pointer()
+                .hover(|btn| {
+                    btn.bg(gpui::rgba(0xa6e3a124)).shadow(vec![gpui::BoxShadow {
+                        color: gpui::rgba(0xa6e3a148).into(),
+                        offset: point(px(0.), px(0.)),
+                        blur_radius: px(6.),
+                        spread_radius: px(0.),
+                        inset: false,
+                    }])
+                })
+                .child(self.icon("play", 16., 16., gpui::rgb(0xa6e3a1).into()))
+                .child(self.hover_target("run-cpp-hover", super::hover::HoverContent::Text("Run Code".into()), super::hover::HoverOptions::instant()))
+                .on_click(cx.listener(|workbench, _, window, cx| {
+                    workbench.execute_command("workbench.action.terminal.runActiveFile", Vec::new(), window, cx);
+                }));
+            actions.push(self.title_action(bar, "run-cpp", run_btn, cx));
+            return actions;
+        }
         let mut ordered = self.editor_title_actions(bar, context, window, cx);
         let split = self.icon("split-horizontal", 22., 16., color).id("split-editor").debug_selector(|| "split-editor".into()).cursor_pointer().on_click(cx.listener(|workbench, _, window, cx| {
             workbench.execute_command("workbench.action.splitEditor", Vec::new(), window, cx);
         }));
-        if self.editors.active().is_some_and(|editor| super::cpp_intellisense::is_cpp_document(&editor.document().language_id, &editor.document().path)) {
-            let run_btn = self.icon("play", 22., 16., color).id("run-cpp-code").debug_selector(|| "run-cpp-code".into()).cursor_pointer().on_click(cx.listener(|workbench, _, window, cx| {
-                workbench.execute_command("workbench.action.terminal.runActiveFile", Vec::new(), window, cx);
-            }));
-            ordered.push((50000., self.title_action(bar, "run-cpp", run_btn, cx)));
-        }
         // editor.contribution.ts `SPLIT_ORDER`: Split Editor sits before the items ordered after 100000 (Toggle Files).
         ordered.push((100000., self.title_action(bar, "split", split, cx)));
         ordered.sort_by(|a, b| a.0.total_cmp(&b.0));
@@ -1055,7 +1082,7 @@ impl Workbench {
     /// Without high contrast it is outlined in the tab border, the active one with a top and a bottom stroke inset by its
     /// radius, a hovered inactive one with the hover border along its bottom.
     fn pill_tab_fill(&self, active: bool, colors: crate::theme::EditorTabColors, strokes: crate::theme::EditorTabStrokes, last_pinned_border: Option<Rgba>, top: f32, tab_group: gpui::SharedString) -> Div {
-        let fill = div().absolute().left(px(2.)).right(px(2.)).top(px(top)).h(px(24.)).rounded(px(4.)).children(last_pinned_border.map(last_pinned_line));
+        let fill = div().absolute().left(px(2.)).right(px(2.)).top(px((top - 1.).max(2.))).h(px(26.)).rounded(px(8.)).overflow_hidden().children(last_pinned_border.map(last_pinned_line));
         if self.theme.kind.is_high_contrast() {
             let contrast = self.color("contrastActiveBorder");
             return match active {
@@ -1063,21 +1090,49 @@ impl Workbench {
                 false => fill.border_1().border_color(self.color("tab.border")).group_hover(tab_group, move |fill| fill.border_dashed().border_color(contrast)),
             };
         }
-        let (rest, hover) = match active {
-            true => (colors.active_background, colors.active_hover_background),
-            false => (colors.inactive_background, colors.hover_background),
-        };
-        let transparent = gpui::transparent_black().into();
-        let hover = hover.unwrap_or(transparent);
-        // tabs.css `.tab-fill::before` and `::after`: 4px in from the padding box, on the border rows.
-        let stroke = |color: Rgba| div().absolute().left(px(5.)).right(px(5.)).h(px(1.)).bg(color);
-        fill.bg(rest.unwrap_or(transparent))
-            .when_some(strokes.border, |fill, color| fill.border_1().border_color(color))
-            .when(active, |fill| fill.children(strokes.active_border_top.map(|color| stroke(color).top_0())).children(strokes.active_border.map(|color| stroke(color).bottom_0())))
-            // shortcut: the hover border is a line over the bottom border, where tabs.css recolors that border; GPUI has
-            // one border color per box. Upgrade when the two borders are both customized and must match pixel for pixel.
-            .when(!active, |fill| fill.children(strokes.hover_border.map(|color| stroke(color).left(px(4.)).right(px(4.)).bottom_0().invisible().group_hover(tab_group.clone(), |line| line.visible()))))
-            .group_hover(tab_group, move |fill| fill.bg(hover))
+        let _ = (colors, strokes);
+        if active {
+            let top_accent = div()
+                .absolute()
+                .top_0()
+                .left(px(10.))
+                .right(px(10.))
+                .h(px(2.))
+                .rounded_b(px(2.))
+                .bg(gpui::rgb(0xcba6f7))
+                .shadow(vec![gpui::BoxShadow {
+                    color: gpui::rgba(0xcba6f780).into(),
+                    offset: point(px(0.), px(0.)),
+                    blur_radius: px(3.),
+                    spread_radius: px(0.),
+                    inset: false,
+                }]);
+            fill.bg(gpui::linear_gradient(180., gpui::linear_color_stop(gpui::rgba(0xcba6f729), 0.), gpui::linear_color_stop(gpui::rgb(0x282c34), 1.)))
+                .border_1()
+                .border_color(gpui::rgba(0xcba6f75c))
+                .shadow(vec![
+                    gpui::BoxShadow {
+                        color: gpui::rgba(0xcba6f726).into(),
+                        offset: point(px(0.), px(0.)),
+                        blur_radius: px(5.),
+                        spread_radius: px(0.),
+                        inset: false,
+                    },
+                    gpui::BoxShadow {
+                        color: gpui::rgba(0xffffff12).into(),
+                        offset: point(px(0.), px(1.)),
+                        blur_radius: px(0.5),
+                        spread_radius: px(0.),
+                        inset: true,
+                    },
+                ])
+                .child(top_accent)
+        } else {
+            fill.bg(gpui::transparent_black())
+                .border_1()
+                .border_color(gpui::transparent_black())
+                .group_hover(tab_group, |fill| fill.bg(gpui::rgba(0xcba6f714)).border_color(gpui::rgba(0xcba6f729)))
+        }
     }
 
     /// tabs.css `.tab:hover > .tab-actions` and `.tab-actions:focus-within`: a pill's 24px action column in the opaque
@@ -2730,8 +2785,40 @@ impl Workbench {
                         continue;
                     }
                     // viewCursor.ts: a 2px cursor sits 1px left, between the chars.
+                    // custom-vscode.css: purple-to-blue gradient cursor with neon glow.
                     let left = if x >= 1. { x - 1. } else { x };
-                    content = content.child(div().absolute().top(px(top)).left(px(left)).w(px(2.)).h(px(height)).opacity(look.opacity).bg(color));
+                    let _ = color;
+                    content = content.child(
+                        div()
+                            .absolute()
+                            .top(px(top))
+                            .left(px(left))
+                            .w(px(2.))
+                            .h(px(height))
+                            .rounded(px(2.))
+                            .opacity(look.opacity)
+                            .bg(gpui::linear_gradient(
+                                180.,
+                                gpui::linear_color_stop(gpui::rgb(0xcba6f7), 0.),
+                                gpui::linear_color_stop(gpui::rgb(0x89b4fa), 1.),
+                            ))
+                            .shadow(vec![
+                                gpui::BoxShadow {
+                                    color: gpui::rgba(0xcba6f7cc).into(),
+                                    offset: point(px(0.), px(0.)),
+                                    blur_radius: px(6.),
+                                    spread_radius: px(0.),
+                                    inset: false,
+                                },
+                                gpui::BoxShadow {
+                                    color: gpui::rgba(0x89b4fa8c).into(),
+                                    offset: point(px(0.), px(0.)),
+                                    blur_radius: px(2.),
+                                    spread_radius: px(0.),
+                                    inset: false,
+                                },
+                            ]),
+                    );
                 }
                 if let Some(target) = self.text_drag.as_ref().and_then(|drag| drag.target).or(self.drop_target()).filter(|target| target.line == index) {
                     content = content.child(self.drop_target_marker(layout.x(target.column) * char_width));

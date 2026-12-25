@@ -1594,23 +1594,35 @@ impl Workbench {
             .debug_selector(|| "command-center-center".into())
             .flex()
             .items_center()
-            // .command-center-center is 38vw wide, at most 600px, plus its border (titlebarpart.css); it shrinks
-            // between the menu bar and the actions instead of overlapping them in a narrow window.
-            .w(px((viewport_width * 0.38).min(600.) + 2.))
+            .justify_center()
+            // Compact auto-width centered pill matching custom-vscode.css (.command-center-center).
+            .max_w(px((viewport_width * 0.50).min(460.)))
             .flex_shrink(1.)
             .min_w_0()
             .overflow_hidden()
             .relative()
             .cursor_pointer()
             .h(px(24.))
-            .pl(px(8.))
+            .px(px(18.))
             .border_1()
-            .rounded(px(6.))
-            .bg(self.color(if self.command_center_debugging() { "commandCenter.debuggingBackground" } else { "commandCenter.background" }))
-            .border_color(self.color(if active { "commandCenter.border" } else { "commandCenter.inactiveBorder" }))
-            .text_color(if active { self.color("commandCenter.foreground") } else { foreground })
-            .hover(|center| center.bg(self.color("commandCenter.activeBackground")).border_color(self.color("commandCenter.activeBorder")).text_color(self.color("commandCenter.activeForeground")))
-            .text_size(px(12.))
+            .rounded(px(8.))
+            .bg(if self.command_center_debugging() { self.color("commandCenter.debuggingBackground") } else { gpui::rgba(0xcba6f70f).into() })
+            .border_color(if active { gpui::rgba(0xcba6f724).into() } else { self.color("commandCenter.inactiveBorder") })
+            .text_color(if active { gpui::rgb(0xcdd6f4).into() } else { foreground })
+            .hover(|center| {
+                center
+                    .bg(gpui::rgba(0xcba6f721))
+                    .border_color(gpui::rgba(0xcba6f757))
+                    .text_color(gpui::rgb(0xf8fafc))
+                    .shadow(vec![gpui::BoxShadow {
+                        color: gpui::rgba(0xcba6f728).into(),
+                        offset: gpui::point(px(0.), px(0.)),
+                        blur_radius: px(6.),
+                        spread_radius: px(0.),
+                        inset: false,
+                    }])
+            })
+            .text_size(px(12.5))
             // `.command-center-center.multiple`: 12px padding on each side, outside the 38vw; compact mode's toolbars
             // share the width (`flex: 1`) around commandCenterControl.ts's `circleSmallFilled` spacer.
             .map(|center| match self.command_center_debug_actions(window, cx) {
@@ -1779,7 +1791,7 @@ impl Workbench {
                 let actions = crate::menus::menu_actions(&workbench.menus, MenuId::GlobalActivity, &context);
                 workbench.show_context_menu_actions(actions, &context, workbench.manage_bounds.get(), Vec::new(), window, cx);
             };
-            let manage = self.icon("settings-gear", 22., 16., foreground)
+            let manage = self.icon("settings-gear", 22., 16., gpui::rgb(0xcba6f7).into())
                 .id("manage-title")
                 .cursor_pointer()
                 .child(output_view::bounds_tracker(self.manage_bounds.clone()))
@@ -2263,8 +2275,10 @@ impl Workbench {
                 Some(tooltip) => format!("{} \u{2022} {tooltip}", crate::quick_input::path_label(&path, None)),
                 None => crate::quick_input::path_label(&path, None),
             }), HoverOptions::mouse());
+            let row_group = gpui::SharedString::from(format!("explorer-row-{index}"));
             div()
                 .id(index)
+                .group(row_group.clone())
                 .role(gpui::Role::TreeItem)
                 .aria_label(aria_label)
                 .aria_level(aria_level)
@@ -2275,41 +2289,60 @@ impl Workbench {
                 // list.css: .monaco-list.mouse-support .monaco-list-row is cursor: pointer.
                 .cursor_pointer()
                 .relative()
+                .overflow_hidden()
                 .when(!row.is_new && !is_edited, |row| row.child(hover))
                 .h(px(22.))
-                .mx(px(self.pane_row_inset()))
+                .mx(px(6.))
                 .flex()
                 .items_center()
-                .rounded(px(4.))
-                // list.css `.monaco-list-row:hover:not(.selected):not(.focused)`.
-                .when(!is_focused && !is_selected && !sticky, |row| row.hover(|row| row.bg(self.color("list.hoverBackground"))))
+                .rounded(px(6.))
+                .border_1()
+                .border_color(gpui::transparent_black())
+                // custom-vscode.css: subtle purple pill on hover.
+                .when(!is_selected && !sticky, |row| row.hover(|row| row.bg(gpui::rgba(0xcba6f717)).border_color(gpui::rgba(0xcba6f73d))))
                 .map(|row| match (file_icon, twistie.is_some() || has_folder_icons) {
                     (Some(icon), false) => row.pl(px(8. + indent)).child(icon.self_start()).child(div().self_start().flex_1().ml(px(6.)).line_height(px(label_line)).child(name)),
-                    // monaco-tl-twistie: 3px row inset, 8px base indent plus 8px per level, a 16px icon, 6px before the label.
+                    // Hide twistie arrows until row hover (custom-vscode.css).
                     (icon, _) => {
                         let label_margin = if icon.is_some() { 6. } else { 3. };
-                        row.pl(px(11. + indent))
+                        row.pl(px(8. + indent))
                         .child(match twistie {
-                            Some(chevron) if has_nests => twistie_element(chevron).into_any_element(),
-                            Some(chevron) => self.icon(chevron, 16., 16., foreground).into_any_element(),
+                            Some(chevron) if has_nests => div().opacity(0.).group_hover(row_group.clone(), |t| t.opacity(0.75)).child(twistie_element(chevron)).into_any_element(),
+                            Some(chevron) => div().opacity(0.).group_hover(row_group.clone(), |t| t.opacity(0.75)).child(self.icon(chevron, 16., 16., foreground)).into_any_element(),
                             None => div().size(px(16.)).flex_none().into_any_element(),
                         })
-                        .children(icon.map(|icon| icon.self_start().ml(px(3.))))
+                        .children(icon.map(|icon| icon.self_start().ml(px(2.))))
                             .child(div().self_start().flex_1().ml(px(label_margin)).line_height(px(label_line)).child(name))
                     }
                 })
                 .children(badge)
                 .children(coverage_bars)
                 .when_some(decoration_color, |row, color| row.text_color(color))
-                // explorerviewlet.css: .explorer-item.cut is at half opacity. Its 0.3 for the other rows while a name is
-                // edited needs `.explorer-folders-view` twice in the ancestry, which the reference DOM never has.
+                // explorerviewlet.css: .explorer-item.cut is at half opacity.
                 .children(row_guides)
                 .when(is_cut, |row| row.opacity(0.5))
                 .when(is_selected, |row| {
-                    // Dashed: GPUI has no dotted border.
-                    // An overlay, since a border on the row would push its content 1px like a CSS border, not an outline.
-                    let outline = selection_outline.filter(|_| !is_edited).map(|color| div().absolute().inset_0().rounded(px(4.)).border_1().border_dashed().border_color(color));
-                    row.relative().bg(selection).when_some(selection_foreground, |row, color| row.text_color(color)).children(outline)
+                    let accent_bar = div()
+                        .absolute()
+                        .left_0()
+                        .top(px(2.))
+                        .bottom(px(2.))
+                        .w(px(3.))
+                        .rounded_r(px(2.))
+                        .bg(gpui::rgb(0xcba6f7))
+                        .shadow(vec![gpui::BoxShadow {
+                            color: gpui::rgba(0xcba6f788).into(),
+                            offset: gpui::point(px(0.), px(0.)),
+                            blur_radius: px(4.),
+                            spread_radius: px(0.),
+                            inset: false,
+                        }]);
+                    let _ = (selection, selection_outline);
+                    row.relative()
+                        .bg(gpui::linear_gradient(90., gpui::linear_color_stop(gpui::rgba(0xcba6f738), 0.), gpui::linear_color_stop(gpui::rgba(0x89b4fa14), 1.)))
+                        .border_color(gpui::rgba(0xcba6f770))
+                        .text_color(selection_foreground.unwrap_or_else(|| gpui::rgb(0xffffff).into()))
+                        .child(accent_bar)
                 })
                 .when(is_drop_target, |row| row.bg(drop_background))
                 .when_some(drop_line(index, &path).filter(|_| !sticky).zip(between_color), |row, (top, color)| {
