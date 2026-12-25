@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024" role="img" aria-label="RSCode Logo">
+  <defs>
+    <linearGradient id="grad-lavender" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#d8b9fb"/>
+      <stop offset="100%" stop-color="#c39af2"/>
+    </linearGradient>
+    <linearGradient id="grad-violet-main" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#7c34ed"/>
+      <stop offset="100%" stop-color="#6522d2"/>
+    </linearGradient>
+    <linearGradient id="grad-bright-purple" x1="0%" y1="100%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#a868ff"/>
+      <stop offset="100%" stop-color="#934ef8"/>
+    </linearGradient>
+    <linearGradient id="grad-deep-indigo" x1="0%" y1="100%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#37085d"/>
+      <stop offset="100%" stop-color="#480e79"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Back-layer rising diagonal: bottom-left inner to top-right outer -->
+  <polygon points="332,638 615,292 691,385 408,731" fill="url(#grad-deep-indigo)"/>
+  <!-- Cast shadow under crossing bar on back diagonal -->
+  <polygon points="440,506 512,418 564,482 492,570" fill="#280545" opacity="0.55"/>
+  <!-- Upper-right inner fold crease -->
+  <polygon points="615,292 691,385 653,432 577,339" fill="#310855" opacity="0.65"/>
+
+  <!-- Bottom-left arm -->
+  <polygon points="153,604 256,731 408,731 229,511" fill="url(#grad-violet-main)"/>
+  <!-- Clean triangular fold shadow strictly inside bottom-left arm -->
+  <polygon points="153,604 229,511 267,558" fill="#531fa1"/>
+
+  <!-- Top-left arm (bright lavender facet) -->
+  <polygon points="77,511 256,292 408,292 153,604" fill="url(#grad-lavender)"/>
+
+  <!-- Top-right arm (rich purple facet) -->
+  <polygon points="615,292 767,292 870,418 794,511" fill="url(#grad-violet-main)"/>
+
+  <!-- Bottom-right arm (vibrant bright purple facet) -->
+  <polygon points="615,731 767,731 946,511 870,418" fill="url(#grad-bright-purple)"/>
+  <!-- Clean triangular fold shadow strictly inside bottom-right arm -->
+  <polygon points="794,511 870,418 832,558" fill="#6322cf" opacity="0.45"/>
+
+  <!-- Front-layer main diagonal: top-left to bottom-right -->
+  <polygon points="408,292 332,385 615,731 691,638" fill="url(#grad-violet-main)"/>
+  <!-- Crisp top-left fold bevel shadow on front diagonal -->
+  <polygon points="408,292 332,385 370,432" fill="#531fa1" opacity="0.72"/>
+  <!-- Crisp bottom-right fold bevel shadow on front diagonal -->
+  <polygon points="615,731 691,638 653,591" fill="#531fa1" opacity="0.72"/>
+</svg>

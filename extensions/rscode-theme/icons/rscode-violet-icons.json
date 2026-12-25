@@ -1,0 +1,79 @@
+{
+  "iconDefinitions": {
+    "_folder": {
+      "iconPath": "./folder.png"
+    },
+    "_folder_open": {
+      "iconPath": "./folder-open.png"
+    },
+    "_file": {
+      "iconPath": "./file.png"
+    },
+    "_cpp": {
+      "iconPath": "./cpp.png"
+    },
+    "_header": {
+      "iconPath": "./header.png"
+    },
+    "_c": {
+      "iconPath": "./c.png"
+    },
+    "_java": {
+      "iconPath": "./java.png"
+    },
+    "_python": {
+      "iconPath": "./python.png"
+    },
+    "_js": {
+      "iconPath": "./js.png"
+    },
+    "_ts": {
+      "iconPath": "./ts.png"
+    },
+    "_json": {
+      "iconPath": "./json.png"
+    },
+    "_md": {
+      "iconPath": "./md.png"
+    },
+    "_rust": {
+      "iconPath": "./rust.png"
+    }
+  },
+  "folder": "_folder",
+  "folderExpanded": "_folder_open",
+  "rootFolder": "_folder",
+  "rootFolderExpanded": "_folder_open",
+  "file": "_file",
+  "fileExtensions": {
+    "cpp": "_cpp",
+    "cc": "_cpp",
+    "cxx": "_cpp",
+    "c++": "_cpp",
+    "hpp": "_header",
+    "hh": "_header",
+    "hxx": "_header",
+    "h": "_header",
+    "c": "_c",
+    "java": "_java",
+    "py": "_python",
+    "js": "_js",
+    "jsx": "_js",
+    "ts": "_ts",
+    "tsx": "_ts",
+    "json": "_json",
+    "md": "_md",
+    "rs": "_rust"
+  },
+  "languageIds": {
+    "cpp": "_cpp",
+    "c": "_c",
+    "java": "_java",
+    "python": "_python",
+    "javascript": "_js",
+    "typescript": "_ts",
+    "json": "_json",
+    "markdown": "_md",
+    "rust": "_rust"
+  }
+}

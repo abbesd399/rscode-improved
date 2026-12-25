@@ -1,0 +1,46 @@
+{
+  "workbench.colorTheme": "RSCode Violet Pro",
+  "workbench.sideBar.location": "right",
+  "editor.fontFamily": "'JetBrainsMono NFM', 'JetBrains Mono', 'Cascadia Code', Consolas, monospace",
+  "editor.fontSize": 15,
+  "editor.lineHeight": 1.6,
+  "editor.fontLigatures": true,
+  "editor.cursorBlinking": "smooth",
+  "editor.cursorSmoothCaretAnimation": "on",
+  "editor.smoothScrolling": true,
+  "editor.bracketPairColorization.enabled": true,
+  "editor.guides.bracketPairs": "active",
+  "editor.minimap.enabled": false,
+  "editor.quickSuggestions": {
+    "other": "on",
+    "comments": "off",
+    "strings": "off"
+  },
+  "editor.quickSuggestionsDelay": 10,
+  "editor.suggestOnTriggerCharacters": true,
+  "editor.acceptSuggestionOnEnter": "on",
+  "editor.tabCompletion": "on",
+  "editor.snippetSuggestions": "top",
+  "problems.visibility": true,
+  "workbench.colorCustomizations": {
+    "editorError.foreground": "#ff4d6d",
+    "editorWarning.foreground": "#f9e2af",
+    "editorInfo.foreground": "#89b4fa",
+    "focusBorder": "#cba6f7",
+    "tab.activeBorderTop": "#cba6f7",
+    "editorSuggestWidget.background": "#1b1c26",
+    "editorSuggestWidget.border": "#3b3d54",
+    "editorSuggestWidget.selectedBackground": "#3b2d5e",
+    "editorSuggestWidget.highlightForeground": "#cba6f7"
+  },
+  "workbench.iconTheme": "rscode-violet-icons",
+  "workbench.activityBar.location": "top",
+  "workbench.experimental.modernUI": true,
+  "workbench.experimental.modernUIEditorTabStyle": "pills",
+  "window.commandCenter": true,
+  "window.menuBarVisibility": "compact",
+  "files.exclude": {
+    "**/*.exe": true,
+    "**/*.o": true
+  }
+}
