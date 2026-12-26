@@ -53,7 +53,7 @@ pub(super) const EXIT_REASON_EXTENSION: u8 = 4;
 pub const TERMINAL_VIEW_ID: &str = "terminal";
 
 /// terminalInstance.ts `_setupTitlePolling`: node-pty's process title is read every 200 ms on macOS.
-const TITLE_POLL_INTERVAL: Duration = Duration::from_millis(200);
+const TITLE_POLL_INTERVAL: Duration = Duration::from_millis(500);
 /// xterm.js CursorBlinkStateManager `BLINK_INTERVAL`.
 const CURSOR_BLINK_INTERVAL: Duration = Duration::from_millis(600);
 /// DEC mode 2026 synchronized output safety timeout: flush if a program never sends `?2026l`.
@@ -2129,9 +2129,9 @@ impl Workbench {
                     let file = raw_path.file_name().map(|f| ps_quote(&f.to_string_lossy())).unwrap_or_else(|| src_arg.clone());
                     let exe = out_path.file_name().map(|f| ps_quote(&format!(".\\{}", f.to_string_lossy()))).unwrap_or_else(|| out_arg.clone());
                     let out_name = out_path.file_name().map(|f| ps_quote(&f.to_string_lossy())).unwrap_or_else(|| out_arg.clone());
-                    format!("cls; cd {dir}; g++ -std=c++17 {file} -o {out_name}; if ($?) {{ & {exe} }}")
+                    format!("cd {dir}; g++ -std=c++17 {file} -o {out_name}; if ($?) {{ & {exe} }}")
                 } else {
-                    format!("clear && g++ -std=c++17 {src_arg} -o {out_arg} && {out_arg}")
+                    format!("g++ -std=c++17 {src_arg} -o {out_arg} && {out_arg}")
                 }
             }
             Some("c") => {
@@ -2144,9 +2144,9 @@ impl Workbench {
                     let file = raw_path.file_name().map(|f| ps_quote(&f.to_string_lossy())).unwrap_or_else(|| src_arg.clone());
                     let exe = out_path.file_name().map(|f| ps_quote(&format!(".\\{}", f.to_string_lossy()))).unwrap_or_else(|| out_arg.clone());
                     let out_name = out_path.file_name().map(|f| ps_quote(&f.to_string_lossy())).unwrap_or_else(|| out_arg.clone());
-                    format!("cls; cd {dir}; gcc {file} -o {out_name}; if ($?) {{ & {exe} }}")
+                    format!("cd {dir}; gcc {file} -o {out_name}; if ($?) {{ & {exe} }}")
                 } else {
-                    format!("clear && gcc {src_arg} -o {out_arg} && {out_arg}")
+                    format!("gcc {src_arg} -o {out_arg} && {out_arg}")
                 }
             }
             _ => instance.prepare_path_for_shell(&path),
