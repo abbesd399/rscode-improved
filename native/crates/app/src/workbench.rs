@@ -817,7 +817,7 @@ impl Render for Workbench {
         self.with_group(main_group, |workbench| workbench.sync_window_title(window));
         // The labels drawn above asked for the decorations they lack.
         self.send_decoration_requests(window.current_view(), cx);
-        let startup_intro = self.startup_intro_overlay(viewport, inset, window);
+        let startup_intro = self.startup_intro_overlay(viewport, inset, window, cx);
         div()
             .relative()
             .size_full()
@@ -874,7 +874,7 @@ impl Render for Workbench {
                     workbench.set_menubar_unfocused(window, cx);
                 }
             }))
-            .children(startup_intro)
+            .children(startup_intro.map(|overlay| gpui::deferred(overlay).with_priority(10)))
             // style.css: .macos-tahoe windows round 16px, older macOS 10px.
             .when_some(window_border, |root, border| root.child(div().absolute().inset_0().border_1().rounded(px(if is_tahoe_or_newer() { 16. } else { 10. })).border_color(border)))
     }
@@ -1569,37 +1569,47 @@ impl Workbench {
     /// layout controls, and its border. A compact one has no command center and shows the editor actions.
     /// NativeTitlebarPart.minimumHeight: DEFAULT_CUSTOM_TITLEBAR_HEIGHT with the command center, else macTitlebarSize.
     /// Smooth GPU-accelerated startup intro:
-    /// 1) App logo pops into the center of the window over a clean dark veil.
-    /// 2) Glides smoothly with cubic ease-in-out to the exact top-left title-bar icon slot while shrinking to 26px.
-    /// 3) Dark veil fades out to reveal the editor, then the overlay unmounts with zero ongoing overhead.
-    fn startup_intro_overlay(&mut self, viewport: gpui::Size<gpui::Pixels>, inset: f32, window: &mut Window) -> Option<Div> {
+    /// 1) Waits for the real visible window size (never aborts on 0x0 pre-show frames on Windows).
+    /// 2) App logo pops into the center of the window (128px) with a soft purple radial halo over a dark veil.
+    /// 3) Glides smoothly with cubic ease-in-out to the exact top-left title-bar icon slot (26px).
+    /// 4) Dark veil fades out to reveal the code editor, then unmounts completely with zero ongoing overhead.
+    fn startup_intro_overlay(&mut self, viewport: gpui::Size<gpui::Pixels>, inset: f32, window: &mut Window, cx: &mut Context<Self>) -> Option<Div> {
         if self.startup_intro_done {
             return None;
         }
         let vw = f32::from(viewport.width);
         let vh = f32::from(viewport.height);
-        if self.is_motion_reduced() || vw < 120. || vh < 120. {
-            self.startup_intro_done = true;
+        // On Windows GPUI, initial layout frames can happen before the window has its real size;
+        // wait patiently without marking the intro done.
+        if vw < 120. || vh < 120. {
             return None;
         }
 
-        const POP_MS: f32 = 240.;
-        const HOLD_END_MS: f32 = 400.;
-        const FLIGHT_END_MS: f32 = 920.;
-        const VEIL_FADE_START_MS: f32 = 620.;
-        const VEIL_FADE_END_MS: f32 = 1140.;
-        const LOGO_HANDOFF_START_MS: f32 = 920.;
-        const LOGO_HANDOFF_END_MS: f32 = 1080.;
-        const TOTAL_MS: f32 = 1160.;
+        const POP_MS: f32 = 300.;
+        const HOLD_END_MS: f32 = 620.;
+        const FLIGHT_END_MS: f32 = 1220.;
+        const VEIL_FADE_START_MS: f32 = 860.;
+        const VEIL_FADE_END_MS: f32 = 1420.;
+        const LOGO_HANDOFF_START_MS: f32 = 1220.;
+        const LOGO_HANDOFF_END_MS: f32 = 1420.;
+        const TOTAL_MS: f32 = 1450.;
 
-        let started = *self.startup_intro_started.get_or_insert_with(std::time::Instant::now);
-        let elapsed = started.elapsed().as_secs_f32() * 1000.;
+        // Start the clock on the second real-sized frame so cold D3D11 window creation doesn't eat the animation.
+        let elapsed = match self.startup_intro_started {
+            None => {
+                self.startup_intro_started = Some(std::time::Instant::now());
+                0.
+            }
+            Some(started) => started.elapsed().as_secs_f32() * 1000.,
+        };
         if elapsed >= TOTAL_MS {
             self.startup_intro_done = true;
             return None;
         }
 
+        // Request next vsync frame AND mark Workbench dirty so GPUI re-runs `render()` smoothly every frame.
         window.request_animation_frame();
+        part_view::redraw_after_frame(window, cx);
 
         let ease_out_cubic = |t: f32| 1. - (1. - t.clamp(0., 1.)).powi(3);
         let ease_in_out_cubic = |t: f32| {
@@ -1609,20 +1619,20 @@ impl Workbench {
 
         let start_cx = vw * 0.5;
         let start_cy = vh * 0.5;
-        let end_cx = inset + 22.;
+        let end_cx = inset + 22.; // Centered in APP_ICON_WIDTH (44px)
         let end_cy = inset + self.title_bar_height(false) * 0.5;
 
         let (cx_pos, cy_pos, size, logo_opacity, halo_opacity) = if elapsed < POP_MS {
             let t = ease_out_cubic(elapsed / POP_MS);
-            (start_cx, start_cy, 76. + (116. - 76.) * t, t, t)
+            (start_cx, start_cy, 72. + (128. - 72.) * t, t, t)
         } else if elapsed < HOLD_END_MS {
-            (start_cx, start_cy, 116., 1., 1.)
+            (start_cx, start_cy, 128., 1., 1.)
         } else if elapsed < FLIGHT_END_MS {
             let raw = (elapsed - HOLD_END_MS) / (FLIGHT_END_MS - HOLD_END_MS);
             let t = ease_in_out_cubic(raw);
             let cx_p = start_cx + (end_cx - start_cx) * t;
             let cy_p = start_cy + (end_cy - start_cy) * t;
-            let sz = 116. + (26. - 116.) * t;
+            let sz = 128. + (26. - 128.) * t;
             let halo = (1. - ease_out_cubic(raw * 1.15)).max(0.);
             (cx_p, cy_p, sz, 1., halo)
         } else {
@@ -1643,13 +1653,20 @@ impl Workbench {
         Some(
             div()
                 .absolute()
-                .inset_0()
+                .left(px(0.))
+                .top(px(0.))
+                .w(viewport.width)
+                .h(viewport.height)
                 .overflow_hidden()
+                .child(transition::next_frame())
                 .when(veil_opacity > 0.005, |layer| {
                     layer.child(
                         div()
                             .absolute()
-                            .inset_0()
+                            .left(px(0.))
+                            .top(px(0.))
+                            .w(viewport.width)
+                            .h(viewport.height)
                             .bg(bg)
                             .opacity(veil_opacity),
                     )
@@ -1668,14 +1685,14 @@ impl Workbench {
                                 gpui::BoxShadow {
                                     color: gpui::rgba(0xcba6f755).into(),
                                     offset: gpui::point(px(0.), px(0.)),
-                                    blur_radius: px(32.),
+                                    blur_radius: px(34.),
                                     spread_radius: px(0.),
                                     inset: false,
                                 },
                                 gpui::BoxShadow {
-                                    color: gpui::rgba(0x9b6df030).into(),
+                                    color: gpui::rgba(0x9b6df033).into(),
                                     offset: gpui::point(px(0.), px(0.)),
-                                    blur_radius: px(60.),
+                                    blur_radius: px(64.),
                                     spread_radius: px(0.),
                                     inset: false,
                                 },
@@ -1941,7 +1958,7 @@ impl Workbench {
             let hovered = self.manage_hovered;
             let serial = self.manage_hover_serial;
             let gear_color: gpui::Rgba = if hovered { gpui::rgb(0xf5c2e7).into() } else { gpui::rgb(0xcba6f7).into() };
-            let gear_size = if hovered { 17.6 } else { 16. };
+            let gear_size = if hovered { 17.5 } else { 16. };
             let gear_svg = gpui::svg()
                 .external_path(crate::codicons::svg_path(&self.app_root, crate::symbol_icons::svg_name("settings-gear")).to_string_lossy().into_owned())
                 .size(px(gear_size))
