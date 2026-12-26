@@ -110,8 +110,8 @@ pub(in crate::workbench) const EDITOR_OPTION_NAMES: [&str; 171] = [
     "wordWrapOverride1", "wordWrapOverride2", "wrapOnEscapedLineFeeds", "wrappingIndent", "wrappingStrategy",
 ];
 
-/// Duration of smooth caret glide when typing, deleting, or stepping horizontally.
-const SMOOTH_CARET_MS: f32 = 85.;
+/// Duration of smooth caret glide when typing, deleting, or stepping horizontally (custom-vscode.css: 0.08s).
+const SMOOTH_CARET_MS: f32 = 80.;
 
 impl Workbench {
     /// Smoothly interpolates the primary caret's horizontal position when typing or deleting

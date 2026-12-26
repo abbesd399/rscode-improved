@@ -159,8 +159,8 @@ impl Workbench {
                 widget.child(self.frosted_glass("editorHoverWidget.background", RADIUS)).shadow(vec![
                     BoxShadow {
                         color: rgba(0x00000094).into(),
-                        offset: point(px(0.), px(7.)),
-                        blur_radius: px(16.),
+                        offset: point(px(0.), px(14.)),
+                        blur_radius: px(18.),
                         spread_radius: px(0.),
                         inset: false,
                     },

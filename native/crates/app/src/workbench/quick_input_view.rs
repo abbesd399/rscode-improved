@@ -34,7 +34,7 @@ const ROW_HEIGHT: f32 = 22.;
 const DETAIL_ROW_HEIGHT: f32 = 44.;
 /// quickInputList.ts `QuickInputItemDelegate.getHeight` of a `QuickPickSeparatorElement`.
 const HEADER_HEIGHT: f32 = 30.;
-const RADIUS: f32 = 16.;
+const RADIUS: f32 = 18.;
 /// Whether `Window::paint_backdrop_blur` blurs: only GPUI's Metal renderer reads what is behind. Elsewhere it paints the
 /// tint alone, and at `frosted_glass_opacity` the text under a widget showed sharp through its own.
 const BLURS_BACKDROP: bool = cfg!(target_os = "macos");
@@ -451,8 +451,8 @@ impl Workbench {
             .when(frosted, |widget| {
                 widget.bg(gpui::linear_gradient(
                     180.,
-                    gpui::linear_color_stop(gpui::rgb(0x252734), 0.),
-                    gpui::linear_color_stop(gpui::rgb(0x1d1f2a), 1.),
+                    gpui::linear_color_stop(gpui::rgb(0x2e303e), 0.),
+                    gpui::linear_color_stop(gpui::rgb(0x1e1f29), 1.),
                 ))
             })
             .when(interactive, |widget| widget.child(self.quick_input_drag_tracker(cx)))
@@ -461,8 +461,8 @@ impl Workbench {
             .border_color(rgba(0xcba6f738))
             // Centered floating Command Palette shadow + soft purple rim halo.
             .shadow(vec![
-                BoxShadow { color: rgba(0x000000b8).into(), offset: point(px(0.), px(16.)), blur_radius: px(28.), spread_radius: px(0.), inset: false },
-                BoxShadow { color: rgba(0xcba6f71c).into(), offset: point(px(0.), px(0.)), blur_radius: px(10.), spread_radius: px(0.), inset: false },
+                BoxShadow { color: rgba(0x000000b8).into(), offset: point(px(0.), px(24.)), blur_radius: px(32.), spread_radius: px(0.), inset: false },
+                BoxShadow { color: rgba(0xcba6f71a).into(), offset: point(px(0.), px(0.)), blur_radius: px(14.), spread_radius: px(0.), inset: false },
             ])
             .when(interactive, |widget| widget.on_mouse_down_out(cx.listener(|workbench, _, window, cx| workbench.quick_input_focus_lost(window, cx))))
             .when(input.shows_title_bar(), |widget| widget.child(self.quick_input_title(&input, cx)))
@@ -488,7 +488,7 @@ impl Workbench {
                     div()
                         .absolute()
                         .inset_0()
-                        .bg(rgba(0x090a10a8))
+                        .bg(rgba(0x0a0b107a))
                         .on_mouse_down(MouseButton::Left, cx.listener(|workbench, _, window, cx| workbench.quick_input_focus_lost(window, cx))),
                 )
             })

@@ -439,7 +439,7 @@ impl Workbench {
             .flex_col()
             .overflow_hidden()
             .border(px(if high_contrast { 2. } else { 1. }))
-            .border_color(if high_contrast { self.color("editorSuggestWidget.border") } else { gpui::rgba(0xcba6f73d).into() })
+            .border_color(if high_contrast { self.color("editorSuggestWidget.border") } else { gpui::rgba(0xcba6f740).into() })
             .rounded(px(RADIUS))
             .when(high_contrast, |widget| widget.bg(self.color("editorSuggestWidget.background")))
             .when(!high_contrast, |widget| {
@@ -460,7 +460,7 @@ impl Workbench {
             .when(!high_contrast, |widget| {
                 // custom-vscode.css: deep elevation shadow + subtle purple rim glow.
                 widget.shadow(vec![
-                    BoxShadow { color: gpui::rgba(0x00000099).into(), offset: point(px(0.), px(8.)), blur_radius: px(20.), spread_radius: px(0.), inset: false },
+                    BoxShadow { color: gpui::rgba(0x00000099).into(), offset: point(px(0.), px(16.)), blur_radius: px(20.), spread_radius: px(0.), inset: false },
                     BoxShadow { color: gpui::rgba(0xcba6f724).into(), offset: point(px(0.), px(0.)), blur_radius: px(6.), spread_radius: px(0.), inset: false },
                 ])
             });

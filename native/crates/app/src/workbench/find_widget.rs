@@ -40,8 +40,6 @@ const MAX_MATCHES_COUNT_WIDTH: f32 = 69.;
 const FIND_INPUT_AREA_HEIGHT: f32 = 33.;
 /// findWidget.css `transition: transform 200ms linear`.
 const SLIDE: Duration = Duration::from_millis(200);
-/// `--vscode-shadow-lg` (style.css) blurs 12px; CSS takes sigma as half the blur, GPUI's blur_radius is sigma.
-const SHADOW_BLUR: f32 = 6.;
 /// `workbench.sash.hoverDelay` default.
 const BUTTON_IDS: [&str; 7] = ["find-replace-toggle", "find-previous", "find-next", "find-selection", "find-close", "replace", "replace-all"];
 
@@ -997,7 +995,7 @@ impl Workbench {
                 .border_color(gpui::rgba(0xcba6f740))
                 .rounded(px(12.))
                 .shadow(vec![
-                    BoxShadow { color: gpui::rgba(0x0000008c).into(), offset: point(px(0.), px(6.)), blur_radius: px(14.), spread_radius: px(0.), inset: false },
+                    BoxShadow { color: gpui::rgba(0x0000008c).into(), offset: point(px(0.), px(12.)), blur_radius: px(16.), spread_radius: px(0.), inset: false },
                     BoxShadow { color: gpui::rgba(0xcba6f722).into(), offset: point(px(0.), px(0.)), blur_radius: px(5.), spread_radius: px(0.), inset: false },
                 ])
                 // A mouse down no focusable child took (no default prevented) leaves the focus on the document body;

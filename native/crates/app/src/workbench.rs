@@ -1613,18 +1613,18 @@ impl Workbench {
             .px(px(18.))
             .border_1()
             .rounded(px(8.))
-            .bg(if self.command_center_debugging() { self.color("commandCenter.debuggingBackground") } else { gpui::rgba(0xcba6f70a).into() })
-            .border_color(if active { gpui::rgba(0xcba6f71c).into() } else { self.color("commandCenter.inactiveBorder") })
+            .bg(if self.command_center_debugging() { self.color("commandCenter.debuggingBackground") } else { gpui::rgba(0xcba6f70f).into() })
+            .border_color(if active { gpui::rgba(0xcba6f724).into() } else { self.color("commandCenter.inactiveBorder") })
             .text_color(if active { gpui::rgb(0xcdd6f4).into() } else { foreground })
             .hover(|center| {
                 center
-                    .bg(gpui::rgba(0xcba6f718))
-                    .border_color(gpui::rgba(0xcba6f738))
+                    .bg(gpui::rgba(0xcba6f721))
+                    .border_color(gpui::rgba(0xcba6f757))
                     .text_color(gpui::rgb(0xf8fafc))
                     .shadow(vec![gpui::BoxShadow {
-                        color: gpui::rgba(0xcba6f71a).into(),
+                        color: gpui::rgba(0xcba6f724).into(),
                         offset: gpui::point(px(0.), px(0.)),
-                        blur_radius: px(4.),
+                        blur_radius: px(6.),
                         spread_radius: px(0.),
                         inset: false,
                     }])
@@ -1801,7 +1801,7 @@ impl Workbench {
             let hovered = self.manage_hovered;
             let serial = self.manage_hover_serial;
             let gear_color: gpui::Rgba = if hovered { gpui::rgb(0xf5c2e7).into() } else { gpui::rgb(0xcba6f7).into() };
-            let gear_size = if hovered { 17.5 } else { 16. };
+            let gear_size = if hovered { 17.6 } else { 16. };
             let gear_svg = gpui::svg()
                 .external_path(crate::codicons::svg_path(&self.app_root, crate::symbol_icons::svg_name("settings-gear")).to_string_lossy().into_owned())
                 .size(px(gear_size))
@@ -2385,8 +2385,8 @@ impl Workbench {
                         }]);
                     let _ = (selection, selection_outline);
                     row.relative()
-                        .bg(gpui::linear_gradient(90., gpui::linear_color_stop(gpui::rgba(0xcba6f724), 0.), gpui::linear_color_stop(gpui::rgba(0x89b4fa0a), 1.)))
-                        .border_color(gpui::transparent_black())
+                        .bg(gpui::linear_gradient(90., gpui::linear_color_stop(gpui::rgba(0xcba6f738), 0.), gpui::linear_color_stop(gpui::rgba(0x89b4fa14), 1.)))
+                        .border_color(gpui::rgba(0xcba6f770))
                         .text_color(selection_foreground.unwrap_or_else(|| gpui::rgb(0xffffff).into()))
                         .child(accent_bar)
                 })
