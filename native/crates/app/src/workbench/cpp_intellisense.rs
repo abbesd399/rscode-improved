@@ -755,7 +755,7 @@ fn parse_cpp_symbols(lines: &[String]) -> CppSymbols {
                             for param in params.split(',') {
                                 let param = param.split('=').next().unwrap_or(param).trim();
                                 if let Some((ptype, pname)) = parse_decl_type_and_name(param) {
-                                    let is_ptr = ptype.contains('*');
+                                    let is_ptr = is_pointer_type(&ptype);
                                     let base = clean_base_type(&ptype);
                                     symbols.variables.insert(pname, (base, is_ptr));
                                 }
@@ -773,7 +773,7 @@ fn parse_cpp_symbols(lines: &[String]) -> CppSymbols {
                     if let Some(first_part) = parts.next() {
                         let first_clean = strip_array_and_init(first_part);
                         if let Some((vtype, vname)) = parse_decl_type_and_name(&first_clean) {
-                            let is_ptr = vtype.contains('*');
+                            let is_ptr = is_pointer_type(&vtype);
                             let base = clean_base_type(&vtype);
                             if !matches!(base.as_str(), "return" | "delete" | "throw" | "case" | "else") {
                                 symbols.variables.insert(vname, (base.clone(), is_ptr));
@@ -813,6 +813,19 @@ fn parse_cpp_symbols(lines: &[String]) -> CppSymbols {
 fn strip_array_and_init(decl: &str) -> String {
     let no_init = decl.split('=').next().unwrap_or(decl).trim();
     no_init.split('[').next().unwrap_or(no_init).trim().to_string()
+}
+
+fn is_pointer_type(raw: &str) -> bool {
+    let mut depth = 0usize;
+    for ch in raw.chars() {
+        match ch {
+            '<' => depth += 1,
+            '>' => depth = depth.saturating_sub(1),
+            '*' if depth == 0 => return true,
+            _ => {}
+        }
+    }
+    false
 }
 
 fn clean_base_type(raw: &str) -> String {
