@@ -700,7 +700,7 @@ fn parse_cpp_symbols(lines: &[String]) -> CppSymbols {
                         symbols.structs.entry(sname.clone()).or_default().push((fname, ftype.clone()));
                         for extra in parts {
                             let extra_clean = strip_array_and_init(extra);
-                            let extra_name = extra_clean.trim_start_matches(['*', '&', ' ', '	']).trim();
+                            let extra_name = extra_clean.trim_start_matches(['*', '&', ' ', '\t']).trim();
                             if !extra_name.is_empty() && extra_name.chars().all(is_ident_char) {
                                 symbols.structs.entry(sname.clone()).or_default().push((extra_name.to_string(), ftype.clone()));
                             }
@@ -750,7 +750,7 @@ fn parse_cpp_symbols(lines: &[String]) -> CppSymbols {
                                 for extra in parts {
                                     let extra_clean = strip_array_and_init(extra);
                                     let extra_ptr = extra_clean.contains('*');
-                                    let extra_name = extra_clean.trim_start_matches(['*', '&', ' ', '	']).trim();
+                                    let extra_name = extra_clean.trim_start_matches(['*', '&', ' ', '\t']).trim();
                                     if !extra_name.is_empty() && extra_name.chars().all(is_ident_char) {
                                         symbols.variables.insert(extra_name.to_string(), (base.clone(), extra_ptr));
                                     }

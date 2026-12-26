@@ -1815,6 +1815,7 @@ pub(crate) fn font_style_to_dwrite(style: FontStyle) -> DWRITE_FONT_STYLE {
     }
 }
 
+#[allow(dead_code, reason = "retained after DrawGlyphRun began caching fallback font faces directly")]
 fn font_style_from_dwrite(value: DWRITE_FONT_STYLE) -> FontStyle {
     match value.0 {
         0 => FontStyle::Normal,
@@ -1828,6 +1829,7 @@ pub(crate) fn font_weight_to_dwrite(weight: FontWeight) -> DWRITE_FONT_WEIGHT {
     DWRITE_FONT_WEIGHT(weight.0 as i32)
 }
 
+#[allow(dead_code, reason = "retained after DrawGlyphRun began caching fallback font faces directly")]
 fn font_weight_from_dwrite(value: DWRITE_FONT_WEIGHT) -> FontWeight {
     FontWeight(value.0 as f32)
 }
@@ -1942,6 +1944,7 @@ fn get_typographic_names_from_collection(
     })
 }
 
+#[allow(dead_code, reason = "retained after DrawGlyphRun began caching fallback font faces directly")]
 fn font_face_to_font(font_face: &IDWriteFontFace3, locale: &HSTRING) -> Option<Font> {
     let localized_family_name = unsafe { font_face.GetFamilyNames().log_err() }?;
     let family_name = get_name(localized_family_name, locale).log_err()?;

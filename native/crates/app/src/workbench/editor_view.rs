@@ -3423,7 +3423,7 @@ impl Workbench {
             lines.push((mark.range.start.line, mark.range.end.line));
         }
         let [(mut info_lines, info_color), (mut error_lines, error_color)] = self.keybinding_ruler_marks(editor);
-        let [(mut marker_info_lines, marker_info), (mut marker_warning_lines, marker_warning), (mut marker_error_lines, marker_error)] = self.marker_ruler_lines(editor);
+        let [(mut marker_info_lines, _marker_info), (mut marker_warning_lines, _marker_warning), (mut marker_error_lines, _marker_error)] = self.marker_ruler_lines(editor);
         let mut quick_diff = self.quick_diff_ruler_lines(editor);
         let [(mut resolved_lines, resolved), (mut unresolved_lines, unresolved), (mut draft_lines, draft)] = self.comment_ruler_lines(editor);
         let mut decoration_marks = self.text_decoration_ruler_marks(editor);

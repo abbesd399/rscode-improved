@@ -44,6 +44,7 @@ pub(crate) fn face(
 /// The style `face` draws with, counting an oblique simulation (which a
 /// fallback face from DirectWrite's layout may carry) as oblique, so the
 /// fallback is matched to a slanted `FontId` rather than the upright one.
+#[allow(dead_code, reason = "retained after DrawGlyphRun began caching fallback font faces directly")]
 pub(crate) fn style_of(face: &IDWriteFontFace3) -> DWRITE_FONT_STYLE {
     unsafe {
         let style = face.GetStyle();
