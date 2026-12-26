@@ -91,7 +91,10 @@ impl Workbench {
         let containers: Vec<(&'static str, &'static str)> = self
             .activity_bar_containers()
             .into_iter()
-            .filter(|(command, _)| !unpinned.iter().any(|id| id == command) || Some(*command) == active_id)
+            .filter(|(command, _)| {
+                !matches!(*command, "workbench.view.search" | "workbench.view.scm" | "workbench.view.debug")
+                    && (!unpinned.iter().any(|id| id == command) || Some(*command) == active_id)
+            })
             .collect();
         let strip_width = self.compact_activity_bar.strip_bounds.get().size.width;
         let shown: Vec<&'static str> = if strip_width <= px(0.) {

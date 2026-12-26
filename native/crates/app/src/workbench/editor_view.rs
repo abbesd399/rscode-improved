@@ -351,21 +351,21 @@ impl Workbench {
                     btn.relative().child(
                         div()
                             .absolute()
-                            .w(px(6.))
-                            .h(px(6.))
+                            .w(px(16.))
+                            .h(px(16.))
                             .rounded_full()
                             .shadow(vec![
                                 gpui::BoxShadow {
-                                    color: gpui::rgba(0xa6e3a166).into(),
+                                    color: gpui::rgba(0xa6e3a199).into(),
                                     offset: point(px(0.), px(0.)),
-                                    blur_radius: px(12.),
+                                    blur_radius: px(7.),
                                     spread_radius: px(0.),
                                     inset: false,
                                 },
                                 gpui::BoxShadow {
-                                    color: gpui::rgba(0xa6e3a136).into(),
+                                    color: gpui::rgba(0xa6e3a166).into(),
                                     offset: point(px(0.), px(0.)),
-                                    blur_radius: px(22.),
+                                    blur_radius: px(13.),
                                     spread_radius: px(0.),
                                     inset: false,
                                 },
@@ -2519,10 +2519,10 @@ impl Workbench {
                 // lineNumbers.ts marks only the primary cursor's line active.
                 let is_active_line = index == primary_line;
                 let label_digits = (index + 1).to_string().len() as f32;
-                let glow_w = (label_digits * metrics.char_width * 0.6).max(4.);
-                let glow_right = ((label_digits * metrics.char_width - glow_w) / 2.).max(0.);
+                let glow_w = (label_digits * metrics.char_width + 4.).max(14.);
+                let glow_right = (label_digits * metrics.char_width - glow_w) / 2.;
                 let number = line_number_column(metrics.line_numbers_width)
-                    .text_color(if is_active_line { gpui::rgb(0xdcbdff).into() } else { colors.number })
+                    .text_color(if is_active_line { gpui::rgb(0xe2c7ff).into() } else { colors.number })
                     .when(is_active_line, |number| {
                         number
                             .relative()
@@ -2532,22 +2532,22 @@ impl Workbench {
                                 div()
                                     .absolute()
                                     .right(px(glow_right))
-                                    .top(px((metrics.line_height - 6.).max(0.) / 2.))
+                                    .top(px((metrics.line_height - 14.).max(0.) / 2.))
                                     .w(px(glow_w))
-                                    .h(px(6.))
+                                    .h(px(14.))
                                     .rounded_full()
                                     .shadow(vec![
                                         gpui::BoxShadow {
-                                            color: gpui::rgba(0xcba6f76e).into(),
+                                            color: gpui::rgba(0xcba6f7b8).into(),
                                             offset: point(px(0.), px(0.)),
-                                            blur_radius: px(10.),
+                                            blur_radius: px(6.),
                                             spread_radius: px(0.),
                                             inset: false,
                                         },
                                         gpui::BoxShadow {
-                                            color: gpui::rgba(0xcba6f733).into(),
+                                            color: gpui::rgba(0xcba6f770).into(),
                                             offset: point(px(0.), px(0.)),
-                                            blur_radius: px(18.),
+                                            blur_radius: px(11.),
                                             spread_radius: px(0.),
                                             inset: false,
                                         },
