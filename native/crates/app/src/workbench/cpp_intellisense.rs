@@ -495,7 +495,7 @@ impl Workbench {
                 continue;
             }
             let uri_string = document.uri_string();
-            let version = document.version_id;
+            let version = editor.text_model().version_id;
             open.insert(uri_string.clone());
             if self.cpp_diagnostics_versions.get(&uri_string).copied() == Some(version) {
                 continue;
