@@ -2123,13 +2123,21 @@ impl Workbench {
                 let out_path = if cfg!(target_os = "windows") { raw_path.with_extension("exe") } else { raw_path.with_extension("out") };
                 let src_arg = instance.prepare_path_for_shell(&path);
                 let out_arg = instance.prepare_path_for_shell(&out_path.to_string_lossy());
-                format!("g++ -std=c++17 {src_arg} -o {out_arg} && {out_arg}")
+                if cfg!(target_os = "windows") && src_arg.starts_with('\'') {
+                    format!("g++ -std=c++17 {src_arg} -o {out_arg}; if ($?) {{ & {out_arg} }}")
+                } else {
+                    format!("g++ -std=c++17 {src_arg} -o {out_arg} && {out_arg}")
+                }
             }
             Some("c") => {
                 let out_path = if cfg!(target_os = "windows") { raw_path.with_extension("exe") } else { raw_path.with_extension("out") };
                 let src_arg = instance.prepare_path_for_shell(&path);
                 let out_arg = instance.prepare_path_for_shell(&out_path.to_string_lossy());
-                format!("gcc {src_arg} -o {out_arg} && {out_arg}")
+                if cfg!(target_os = "windows") && src_arg.starts_with('\'') {
+                    format!("gcc {src_arg} -o {out_arg}; if ($?) {{ & {out_arg} }}")
+                } else {
+                    format!("gcc {src_arg} -o {out_arg} && {out_arg}")
+                }
             }
             _ => instance.prepare_path_for_shell(&path),
         };
