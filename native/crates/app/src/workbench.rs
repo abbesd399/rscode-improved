@@ -1585,14 +1585,14 @@ impl Workbench {
             return None;
         }
 
-        const POP_MS: f32 = 300.;
-        const HOLD_END_MS: f32 = 620.;
-        const FLIGHT_END_MS: f32 = 1220.;
-        const VEIL_FADE_START_MS: f32 = 860.;
-        const VEIL_FADE_END_MS: f32 = 1420.;
-        const LOGO_HANDOFF_START_MS: f32 = 1220.;
-        const LOGO_HANDOFF_END_MS: f32 = 1420.;
-        const TOTAL_MS: f32 = 1450.;
+        const POP_MS: f32 = 550.;
+        const HOLD_END_MS: f32 = 1150.;
+        const FLIGHT_END_MS: f32 = 2150.;
+        const VEIL_FADE_START_MS: f32 = 1650.;
+        const VEIL_FADE_END_MS: f32 = 2550.;
+        const LOGO_HANDOFF_START_MS: f32 = 2150.;
+        const LOGO_HANDOFF_END_MS: f32 = 2550.;
+        const TOTAL_MS: f32 = 2600.;
 
         // Start the clock on the second real-sized frame so cold D3D11 window creation doesn't eat the animation.
         let elapsed = match self.startup_intro_started {
@@ -1624,15 +1624,15 @@ impl Workbench {
 
         let (cx_pos, cy_pos, size, logo_opacity, halo_opacity) = if elapsed < POP_MS {
             let t = ease_out_cubic(elapsed / POP_MS);
-            (start_cx, start_cy, 72. + (128. - 72.) * t, t, t)
+            (start_cx, start_cy, 68. + (144. - 68.) * t, t, t)
         } else if elapsed < HOLD_END_MS {
-            (start_cx, start_cy, 128., 1., 1.)
+            (start_cx, start_cy, 144., 1., 1.)
         } else if elapsed < FLIGHT_END_MS {
             let raw = (elapsed - HOLD_END_MS) / (FLIGHT_END_MS - HOLD_END_MS);
             let t = ease_in_out_cubic(raw);
             let cx_p = start_cx + (end_cx - start_cx) * t;
             let cy_p = start_cy + (end_cy - start_cy) * t;
-            let sz = 128. + (26. - 128.) * t;
+            let sz = 144. + (26. - 144.) * t;
             let halo = (1. - ease_out_cubic(raw * 1.15)).max(0.);
             (cx_p, cy_p, sz, 1., halo)
         } else {
