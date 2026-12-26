@@ -34,7 +34,7 @@ use crate::update::State;
 
 /// GTK 3 Adwaita's `menubar > menuitem`: a 16px minimum height and 4px of padding above and below.
 const NATIVE_MENU_BAR_HEIGHT: f32 = 24.;
-const APP_ICON_WIDTH: f32 = 35.;
+const APP_ICON_WIDTH: f32 = 44.;
 const MENU_TITLE_FONT_SIZE: f32 = 13.;
 const MENU_TITLE_PADDING: f32 = 8.;
 
@@ -281,7 +281,7 @@ impl Workbench {
             .flex()
             .items_center()
             .justify_center()
-            .child(gpui::img(self.app_logo.clone()).size(px(16.)))
+            .child(gpui::img(self.app_logo.clone()).size(px(26.)))
             .when(close_on_double_click, |icon| {
                 icon.occlude().on_mouse_down(MouseButton::Left, cx.listener(|workbench, event: &gpui::MouseDownEvent, window, cx| {
                     cx.stop_propagation();

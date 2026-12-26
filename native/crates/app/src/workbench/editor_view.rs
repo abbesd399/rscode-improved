@@ -2518,7 +2518,7 @@ impl Workbench {
                 let collapsed = fold_starts.get(&index).copied().filter(|_| segment.first);
                 // lineNumbers.ts marks only the primary cursor's line active.
                 let is_active_line = index == primary_line;
-                let label_digits = (index + 1).to_string().len() as f32;
+                let label_digits = if is_active_line { ((index + 1).ilog10() + 1) as f32 } else { 1. };
                 let glow_w = (label_digits * metrics.char_width + 4.).max(14.);
                 let glow_right = (label_digits * metrics.char_width - glow_w) / 2.;
                 let number = line_number_column(metrics.line_numbers_width)

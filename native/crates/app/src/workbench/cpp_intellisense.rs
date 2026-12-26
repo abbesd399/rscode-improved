@@ -452,25 +452,57 @@ impl Workbench {
         json!({ "a": default_range, "b": items, "c": false })
     }
 
-    /// Schedules debounced real-time C/C++ diagnostic checking for all open C/C++ editors.
+    /// Schedules debounced real-time C/C++ diagnostic checking on a background thread
+    /// with O(1) version caching so typing and animations never stutter on the UI thread.
     pub(crate) fn schedule_cpp_diagnostics(&mut self, cx: &mut Context<Self>) {
         self.cpp_diagnostics_render = Some(cx.spawn(async move |workbench, cx| {
             cx.background_executor().timer(CPP_DIAGNOSTICS_DELAY).await;
-            let _ = workbench.update(cx, |workbench, cx| workbench.render_cpp_diagnostics(cx));
+            let snapshot = workbench
+                .update(cx, |workbench, cx| workbench.snapshot_dirty_cpp_editors(cx))
+                .ok();
+            let Some(jobs) = snapshot else {
+                return;
+            };
+            if jobs.is_empty() {
+                return;
+            }
+            let analyzed = cx
+                .background_executor()
+                .spawn(async move {
+                    jobs.into_iter()
+                        .map(|(uri_string, uri, version, lines)| {
+                            let markers = analyze_cpp_diagnostics(&lines);
+                            (uri_string, uri, version, markers)
+                        })
+                        .collect::<Vec<_>>()
+                })
+                .await;
+            let _ = workbench.update(cx, |workbench, cx| {
+                for (uri_string, uri, version, markers) in analyzed {
+                    workbench.cpp_diagnostics_versions.insert(uri_string, version);
+                    workbench.change_workbench_markers(CPP_DIAGNOSTICS_OWNER, uri, &markers, cx);
+                }
+            });
         }));
     }
 
-    fn render_cpp_diagnostics(&mut self, cx: &mut Context<Self>) {
-        let mut rendered = Vec::new();
+    fn snapshot_dirty_cpp_editors(&mut self, cx: &mut Context<Self>) -> Vec<(String, Value, u32, Vec<String>)> {
+        let mut open = std::collections::HashSet::new();
+        let mut jobs = Vec::new();
         for editor in &self.editors.editors {
             let document = editor.document();
             if !is_cpp_document(&document.language_id, &document.path) {
                 continue;
             }
-            let markers = analyze_cpp_diagnostics(&document.lines);
-            rendered.push((document.uri_string(), document.uri(), markers));
+            let uri_string = document.uri_string();
+            let version = document.version_id;
+            open.insert(uri_string.clone());
+            if self.cpp_diagnostics_versions.get(&uri_string).copied() == Some(version) {
+                continue;
+            }
+            jobs.push((uri_string, document.uri(), version, document.lines.clone()));
         }
-        let open: Vec<String> = rendered.iter().map(|(uri, ..)| uri.clone()).collect();
+        self.cpp_diagnostics_versions.retain(|uri, _| open.contains(uri));
         let stale: Vec<String> = self
             .diagnostics
             .service
@@ -482,9 +514,7 @@ impl Workbench {
         for resource in stale {
             self.remove_workbench_markers(CPP_DIAGNOSTICS_OWNER, &resource, cx);
         }
-        for (_, uri, markers) in rendered {
-            self.change_workbench_markers(CPP_DIAGNOSTICS_OWNER, uri, &markers, cx);
-        }
+        jobs
     }
 }
 
@@ -849,6 +879,17 @@ pub(crate) fn analyze_cpp_diagnostics(lines: &[String]) -> Vec<Value> {
     let mut struct_brace_depths: Vec<usize> = Vec::new();
     let mut pending_struct = false;
 
+    // Precompute next non-empty, non-comment line in O(N) to avoid O(N^2) scans on large files.
+    let mut next_non_empty_table: Vec<Option<&str>> = vec![None; lines.len()];
+    let mut next_seen: Option<&str> = None;
+    for i in (0..lines.len()).rev() {
+        next_non_empty_table[i] = next_seen;
+        let t = lines[i].trim();
+        if !t.is_empty() && !t.starts_with("//") {
+            next_seen = Some(t);
+        }
+    }
+
     for (idx, raw_line) in lines.iter().enumerate() {
         let line_no = idx + 1;
 
@@ -1067,11 +1108,8 @@ pub(crate) fn analyze_cpp_diagnostics(lines: &[String]) -> Vec<Value> {
         // 4. Member access checks (`val.ckv` on primitive `int`, unknown struct field `n->xyz`, `.` on pointer)
         check_member_access(&clean, line_no, &symbols, &mut markers);
 
-        // 5. Missing semicolon check on statements
-        let next_non_empty = lines[idx + 1..]
-            .iter()
-            .map(|l| l.trim())
-            .find(|l| !l.is_empty() && !l.starts_with("//"));
+        // 5. Missing semicolon check on statements (O(1) lookup from precomputed table)
+        let next_non_empty = next_non_empty_table[idx];
         if needs_semicolon(trimmed, next_non_empty) {
             let end_col = leading_ws + trimmed.chars().count() + 1;
             let start_col = end_col.saturating_sub(1).max(leading_ws + 1);
@@ -1190,8 +1228,7 @@ fn needs_semicolon(trimmed: &str, next_non_empty: Option<&str>) -> bool {
         "namespace", "template", "public", "private", "protected",
     ] {
         if trimmed == kw
-            || trimmed.starts_with(&format!("{kw} "))
-            || trimmed.starts_with(&format!("{kw}("))
+            || trimmed.strip_prefix(kw).is_some_and(|rest| rest.starts_with(' ') || rest.starts_with('(') || rest.starts_with('\t'))
             || trimmed.starts_with(&format!("{kw}<"))
         {
             return false;

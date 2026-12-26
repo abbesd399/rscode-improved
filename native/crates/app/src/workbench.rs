@@ -607,6 +607,7 @@ pub struct Workbench {
     manage_hovered: bool,
     manage_hover_serial: usize,
     pub(super) run_btn_hovered: bool,
+    pub(super) cpp_diagnostics_versions: std::collections::HashMap<String, u32>,
     /// Each view container title's `...`, the anchor of its menu.
     container_more_bounds: Rc<std::cell::RefCell<HashMap<&'static str, gpui::Bounds<gpui::Pixels>>>>,
     /// The container whose `...` opened the menu, with that menu's `context_menus_shown`.
@@ -1061,6 +1062,7 @@ impl Workbench {
             manage_hovered: false,
             manage_hover_serial: 0,
             run_btn_hovered: false,
+            cpp_diagnostics_versions: std::collections::HashMap::new(),
             container_more_bounds: Rc::default(),
             container_more_menu: None,
             context_menus_shown: 0,
