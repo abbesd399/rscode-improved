@@ -16,7 +16,8 @@ use crate::suggest::{INSERT_AS_SNIPPET, KIND_KEYWORD, KIND_SNIPPET};
 /// Built-in C/C++ completion provider handle (below `UNSUPPORTED_SETTINGS_PROVIDER`).
 pub(super) const CPP_INTELLISENSE_PROVIDER: u64 = u64::MAX - 6;
 const CPP_DIAGNOSTICS_OWNER: &str = "cpp";
-const CPP_DIAGNOSTICS_DELAY: Duration = Duration::from_millis(350);
+const CPP_DIAGNOSTICS_DELAY: Duration = Duration::from_millis(220);
+const CPP_COMPILER_IDLE_DELAY: Duration = Duration::from_millis(1100);
 
 // CompletionItemKind numeric constants matching `symbol_icons.rs`.
 const KIND_METHOD: u64 = 0;
@@ -140,7 +141,7 @@ const CPP_SNIPPETS: &[(&str, &str, &str)] = &[
     (
         "forr",
         "range-based for loop",
-        "for (auto& ${1:item} : ${2:container})\n{\n\t$0\n}",
+        "for (auto &${1:item} : ${2:container})\n{\n\t$0\n}",
     ),
     (
         "while",
@@ -305,11 +306,10 @@ impl Workbench {
             "endColumn": column(head.column),
         });
         let default_range = json!({ "insert": insert, "replace": replace });
-        let symbols = parse_cpp_symbols(&document.lines);
         let mut items = Vec::new();
         let mut seen = HashSet::new();
 
-        // 1. `#include <...` header completion
+        // 1. `#include <...` header completion (fast path: zero symbol parsing)
         let trimmed_prefix = prefix.trim_start();
         if let Some(after_inc) = trimmed_prefix.strip_prefix("#include") {
             let after_inc = after_inc.trim_start();
@@ -326,6 +326,7 @@ impl Workbench {
                 return json!({ "a": default_range, "b": items, "c": false });
             }
         }
+        let symbols = cached_cpp_symbols(&document.uri_string(), editor.text_model().version_id, &document.lines);
 
         // 2. Member access completion (`obj.` or `ptr->`)
         let before_word: String = line_text.chars().take(start).collect();
@@ -512,8 +513,10 @@ impl Workbench {
         json!({ "a": default_range, "b": items, "c": false })
     }
 
-    /// Schedules debounced real-time C/C++ diagnostic checking on a background thread
-    /// with O(1) version caching so typing and animations never stutter on the UI thread.
+    /// Two-stage stable C/C++ diagnostics:
+    /// 1) Fast (<1ms) in-memory Rust analyzer after 220ms on a background thread (zero process spawn).
+    /// 2) Single-flight `g++ -fsyntax-only` deep check on the active C/C++ editor only after 1.1s idle,
+    ///    preventing overlapping compiler processes, CPU spikes, or stale marker overwrites.
     pub(crate) fn schedule_cpp_diagnostics(&mut self, cx: &mut Context<Self>) {
         self.cpp_diagnostics_render = Some(cx.spawn(async move |workbench, cx| {
             cx.background_executor().timer(CPP_DIAGNOSTICS_DELAY).await;
@@ -523,28 +526,78 @@ impl Workbench {
             let Some(jobs) = snapshot else {
                 return;
             };
-            if jobs.is_empty() {
+            if !jobs.is_empty() {
+                let fast_analyzed = cx
+                    .background_executor()
+                    .spawn(async move {
+                        jobs.into_iter()
+                            .map(|(uri_string, uri, version, _path, lines)| {
+                                let markers = analyze_cpp_diagnostics(&lines);
+                                (uri_string, uri, version, markers)
+                            })
+                            .collect::<Vec<_>>()
+                    })
+                    .await;
+                let _ = workbench.update(cx, |workbench, cx| {
+                    for (uri_string, uri, version, markers) in fast_analyzed {
+                        workbench.cpp_diagnostics_versions.insert(uri_string, version);
+                        workbench.change_workbench_markers(CPP_DIAGNOSTICS_OWNER, uri, &markers, cx);
+                    }
+                });
+            }
+
+            // Stage 2: wait until typing pauses completely, then run at most ONE `g++` check on the active editor
+            // (skipping if this exact `(uri_string, version)` was already checked by the compiler).
+            cx.background_executor().timer(CPP_COMPILER_IDLE_DELAY).await;
+            let active_job = workbench
+                .update(cx, |workbench, _| workbench.snapshot_active_cpp_editor())
+                .ok()
+                .flatten();
+            let Some((uri_string, uri, version, path, lines)) = active_job else {
+                return;
+            };
+            if compiler_version_matches(&uri_string, version) || lines.len() > 4000 {
                 return;
             }
-            let analyzed = cx
+            let compiler_result = cx
                 .background_executor()
-                .spawn(async move {
-                    jobs.into_iter()
-                        .map(|(uri_string, uri, version, path, lines)| {
-                            let markers = analyze_cpp_with_compiler(&lines, &path)
-                                .unwrap_or_else(|| analyze_cpp_diagnostics(&lines));
-                            (uri_string, uri, version, markers)
-                        })
-                        .collect::<Vec<_>>()
-                })
+                .spawn(async move { analyze_cpp_with_compiler(&lines, &path) })
                 .await;
+            let Some(markers) = compiler_result else {
+                return;
+            };
+            record_compiler_version(&uri_string, version);
             let _ = workbench.update(cx, |workbench, cx| {
-                for (uri_string, uri, version, markers) in analyzed {
-                    workbench.cpp_diagnostics_versions.insert(uri_string, version);
+                // Only apply if the active document is still at the exact same version.
+                let still_current = workbench.editors.active().is_some_and(|editor| {
+                    let doc = editor.document();
+                    doc.uri_string() == uri_string && editor.text_model().version_id == version
+                });
+                if still_current {
                     workbench.change_workbench_markers(CPP_DIAGNOSTICS_OWNER, uri, &markers, cx);
                 }
             });
         }));
+    }
+
+    fn snapshot_active_cpp_editor(&self) -> Option<(String, Value, u32, std::path::PathBuf, Vec<String>)> {
+        let editor = self.editors.active()?;
+        let document = editor.document();
+        if !is_cpp_document(&document.language_id, &document.path) || document.lines.len() > 4000 {
+            return None;
+        }
+        let uri_string = document.uri_string();
+        let version = editor.text_model().version_id;
+        if compiler_version_matches(&uri_string, version) {
+            return None;
+        }
+        Some((
+            uri_string,
+            document.uri(),
+            version,
+            document.path.clone(),
+            document.lines.clone(),
+        ))
     }
 
     fn snapshot_dirty_cpp_editors(&mut self, cx: &mut Context<Self>) -> Vec<(String, Value, u32, std::path::PathBuf, Vec<String>)> {
@@ -757,6 +810,28 @@ fn strip_comments_and_strings(line: &str, in_block_comment: &mut bool) -> String
     out
 }
 
+fn cached_cpp_symbols(uri: &str, version: u32, lines: &[String]) -> std::sync::Arc<CppSymbols> {
+    static SYMBOL_CACHE: std::sync::OnceLock<
+        std::sync::Mutex<std::collections::HashMap<String, (u32, std::sync::Arc<CppSymbols>)>>,
+    > = std::sync::OnceLock::new();
+    let cache = SYMBOL_CACHE.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()));
+    if let Ok(map) = cache.lock() {
+        if let Some((cached_ver, symbols)) = map.get(uri) {
+            if *cached_ver == version {
+                return std::sync::Arc::clone(symbols);
+            }
+        }
+    }
+    let parsed = std::sync::Arc::new(parse_cpp_symbols(lines));
+    if let Ok(mut map) = cache.lock() {
+        if map.len() > 64 {
+            map.clear();
+        }
+        map.insert(uri.to_string(), (version, std::sync::Arc::clone(&parsed)));
+    }
+    parsed
+}
+
 fn parse_cpp_symbols(lines: &[String]) -> CppSymbols {
     let mut symbols = CppSymbols::default();
     let mut in_block = false;
@@ -945,9 +1020,48 @@ fn make_marker(severity: u8, line: usize, start_col: usize, end_col: usize, mess
 /// Runs real `g++`/`gcc -fsyntax-only` silently in the background via stdin so real C/C++ compiler
 /// errors and warnings appear immediately while typing (before clicking Run). Returns `None` if no
 /// compiler is found in PATH, allowing seamless fallback to `analyze_cpp_diagnostics`.
+fn compiler_version_cache() -> &'static std::sync::Mutex<std::collections::HashMap<String, u32>> {
+    static CACHE: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<String, u32>>> =
+        std::sync::OnceLock::new();
+    CACHE.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()))
+}
+
+fn compiler_version_matches(uri: &str, version: u32) -> bool {
+    compiler_version_cache()
+        .lock()
+        .ok()
+        .and_then(|map| map.get(uri).copied())
+        == Some(version)
+}
+
+fn record_compiler_version(uri: &str, version: u32) {
+    if let Ok(mut map) = compiler_version_cache().lock() {
+        if map.len() > 128 {
+            map.clear();
+        }
+        map.insert(uri.to_string(), version);
+    }
+}
+
 fn analyze_cpp_with_compiler(lines: &[String], path: &Path) -> Option<Vec<Value>> {
     use std::io::Write;
     use std::process::{Command, Stdio};
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    static COMPILER_BUSY: AtomicBool = AtomicBool::new(false);
+    struct BusyGuard;
+    impl Drop for BusyGuard {
+        fn drop(&mut self) {
+            COMPILER_BUSY.store(false, Ordering::Release);
+        }
+    }
+    if COMPILER_BUSY
+        .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+        .is_err()
+    {
+        return None;
+    }
+    let _busy_guard = BusyGuard;
 
     let is_c = path
         .extension()
@@ -985,12 +1099,41 @@ fn analyze_cpp_with_compiler(lines: &[String], path: &Path) -> Option<Vec<Value>
     }
 
     let mut child = cmd.spawn().ok()?;
+    let stderr_handle = child.stderr.take().map(|mut err| {
+        std::thread::spawn(move || {
+            use std::io::Read;
+            let mut buf = Vec::new();
+            let _ = err.read_to_end(&mut buf);
+            buf
+        })
+    });
     if let Some(mut stdin) = child.stdin.take() {
         let source = lines.join("\n");
         let _ = stdin.write_all(source.as_bytes());
     }
-    let output = child.wait_with_output().ok()?;
-    let stderr = String::from_utf8_lossy(&output.stderr);
+    let deadline = std::time::Instant::now() + Duration::from_secs(4);
+    loop {
+        match child.try_wait() {
+            Ok(Some(_)) => break,
+            Ok(None) => {
+                if std::time::Instant::now() >= deadline {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return None;
+                }
+                std::thread::sleep(Duration::from_millis(25));
+            }
+            Err(_) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return None;
+            }
+        }
+    }
+    let stderr_bytes = stderr_handle
+        .and_then(|h| h.join().ok())
+        .unwrap_or_default();
+    let stderr = String::from_utf8_lossy(&stderr_bytes);
 
     let mut markers = Vec::new();
     let mut seen: HashSet<(usize, usize, String)> = HashSet::new();
@@ -1409,8 +1552,9 @@ fn needs_semicolon(trimmed: &str, next_non_empty: Option<&str>) -> bool {
         "namespace", "template", "public", "private", "protected",
     ] {
         if trimmed == kw
-            || trimmed.strip_prefix(kw).is_some_and(|rest| rest.starts_with(' ') || rest.starts_with('(') || rest.starts_with('\t'))
-            || trimmed.starts_with(&format!("{kw}<"))
+            || trimmed.strip_prefix(kw).is_some_and(|rest| {
+                matches!(rest.as_bytes().first(), Some(b' ' | b'(' | b'\t' | b'<'))
+            })
         {
             return false;
         }
