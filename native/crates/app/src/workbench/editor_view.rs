@@ -2503,8 +2503,39 @@ impl Workbench {
                 // lineNumbers.ts marks only the primary cursor's line active.
                 let is_active_line = index == primary_line;
                 let number = line_number_column(metrics.line_numbers_width)
-                    .text_color(if is_active_line { gpui::rgb(0xcba6f7).into() } else { colors.number })
-                    .when(is_active_line, |number| number.font_weight(gpui::FontWeight::BOLD).text_size(px(metrics.font_size * 1.08)))
+                    .text_color(if is_active_line { gpui::rgb(0xdcbdff).into() } else { colors.number })
+                    .when(is_active_line, |number| {
+                        number
+                            .relative()
+                            .font_weight(gpui::FontWeight::BOLD)
+                            .text_size(px(metrics.font_size * 1.08))
+                            .child(
+                                div()
+                                    .absolute()
+                                    .right(px(2.))
+                                    .top(px((metrics.line_height - 10.).max(0.) / 2.))
+                                    .w(px(14.))
+                                    .h(px(10.))
+                                    .rounded_full()
+                                    .bg(gpui::rgba(0xcba6f71c))
+                                    .shadow(vec![
+                                        gpui::BoxShadow {
+                                            color: gpui::rgba(0xcba6f75c).into(),
+                                            offset: point(px(0.), px(0.)),
+                                            blur_radius: px(9.),
+                                            spread_radius: px(2.),
+                                            inset: false,
+                                        },
+                                        gpui::BoxShadow {
+                                            color: gpui::rgba(0xcba6f72e).into(),
+                                            offset: point(px(0.), px(0.)),
+                                            blur_radius: px(18.),
+                                            spread_radius: px(3.),
+                                            inset: false,
+                                        },
+                                    ]),
+                            )
+                    })
                     // lineNumbers.css `.relative-current-line-number`: the cursor's line number aligns left.
                     .when(metrics.line_numbers == LineNumbers::Relative && is_active_line, |number| number.text_left())
                     // testing.css `.coverage-deco-gutter::before`: the fill sits under the number.

@@ -479,16 +479,44 @@ impl Workbench {
             .when(input.kind == Kind::QuickPick && input.hide_input, |widget| widget.track_focus(&self.quick_inputs.focus))
             // The quick widget's element takes the focus from the widget's own handle, so focus inside it keeps it shown.
             .when(input.kind == Kind::Widget, |widget| widget.track_focus(&self.quick_inputs.focus).children(self.icon_picker_quick_widget(width, window, cx)));
-        // vscode-script.js (`#command-blur`): dim backdrop behind the open Command Palette with smooth pop-in animation.
+        // vscode-script.js (`#command-blur`): frosted atmospheric backdrop behind the open Command Palette.
+        // Uses native backdrop blur where GPUI supports it (macOS Metal), and a multi-layer frosted veil + vignette on Windows.
         let overlay = div()
             .absolute()
-            .inset_0()
+            .top_0()
+            .left_0()
+            .w(viewport.width)
+            .h(viewport.height)
             .when(interactive, |overlay| {
+                let backdrop_blur = canvas(
+                    |_, _, _| (),
+                    move |bounds, _, window, _| {
+                        if BLURS_BACKDROP {
+                            window.paint_backdrop_blur(bounds, gpui::Corners::all(px(0.)), px(12.), rgba(0x0c0e18b8));
+                        }
+                    },
+                )
+                .absolute()
+                .inset_0();
                 overlay.child(
                     div()
                         .absolute()
                         .inset_0()
-                        .bg(rgba(0x0a0b107a))
+                        .when(!BLURS_BACKDROP, |bg| {
+                            bg.bg(gpui::linear_gradient(
+                                180.,
+                                gpui::linear_color_stop(rgba(0x111320d4), 0.),
+                                gpui::linear_color_stop(rgba(0x090a12e0), 1.),
+                            ))
+                            .shadow(vec![BoxShadow {
+                                color: rgba(0x04050ad4).into(),
+                                offset: point(px(0.), px(0.)),
+                                blur_radius: px(120.),
+                                spread_radius: px(24.),
+                                inset: true,
+                            }])
+                        })
+                        .child(backdrop_blur)
                         .on_mouse_down(MouseButton::Left, cx.listener(|workbench, _, window, cx| workbench.quick_input_focus_lost(window, cx))),
                 )
             })
