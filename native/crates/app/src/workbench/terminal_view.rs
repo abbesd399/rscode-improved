@@ -2124,9 +2124,14 @@ impl Workbench {
                 let src_arg = instance.prepare_path_for_shell(&path);
                 let out_arg = instance.prepare_path_for_shell(&out_path.to_string_lossy());
                 if cfg!(target_os = "windows") && src_arg.starts_with('\'') {
-                    format!("g++ -std=c++17 {src_arg} -o {out_arg}; if ($?) {{ & {out_arg} }}")
+                    let ps_quote = |s: &str| format!("'{}'", s.replace("\\\\", "\\").replace('\'', "''"));
+                    let dir = raw_path.parent().map(|p| ps_quote(&p.to_string_lossy())).unwrap_or_else(|| "'.'".into());
+                    let file = raw_path.file_name().map(|f| ps_quote(&f.to_string_lossy())).unwrap_or_else(|| src_arg.clone());
+                    let exe = out_path.file_name().map(|f| ps_quote(&format!(".\\{}", f.to_string_lossy()))).unwrap_or_else(|| out_arg.clone());
+                    let out_name = out_path.file_name().map(|f| ps_quote(&f.to_string_lossy())).unwrap_or_else(|| out_arg.clone());
+                    format!("cls; cd {dir}; g++ -std=c++17 {file} -o {out_name}; if ($?) {{ & {exe} }}")
                 } else {
-                    format!("g++ -std=c++17 {src_arg} -o {out_arg} && {out_arg}")
+                    format!("clear && g++ -std=c++17 {src_arg} -o {out_arg} && {out_arg}")
                 }
             }
             Some("c") => {
@@ -2134,9 +2139,14 @@ impl Workbench {
                 let src_arg = instance.prepare_path_for_shell(&path);
                 let out_arg = instance.prepare_path_for_shell(&out_path.to_string_lossy());
                 if cfg!(target_os = "windows") && src_arg.starts_with('\'') {
-                    format!("gcc {src_arg} -o {out_arg}; if ($?) {{ & {out_arg} }}")
+                    let ps_quote = |s: &str| format!("'{}'", s.replace("\\\\", "\\").replace('\'', "''"));
+                    let dir = raw_path.parent().map(|p| ps_quote(&p.to_string_lossy())).unwrap_or_else(|| "'.'".into());
+                    let file = raw_path.file_name().map(|f| ps_quote(&f.to_string_lossy())).unwrap_or_else(|| src_arg.clone());
+                    let exe = out_path.file_name().map(|f| ps_quote(&format!(".\\{}", f.to_string_lossy()))).unwrap_or_else(|| out_arg.clone());
+                    let out_name = out_path.file_name().map(|f| ps_quote(&f.to_string_lossy())).unwrap_or_else(|| out_arg.clone());
+                    format!("cls; cd {dir}; gcc {file} -o {out_name}; if ($?) {{ & {exe} }}")
                 } else {
-                    format!("gcc {src_arg} -o {out_arg} && {out_arg}")
+                    format!("clear && gcc {src_arg} -o {out_arg} && {out_arg}")
                 }
             }
             _ => instance.prepare_path_for_shell(&path),
