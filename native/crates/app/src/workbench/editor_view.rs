@@ -348,13 +348,29 @@ impl Workbench {
                 .justify_center()
                 .cursor_pointer()
                 .when(run_hovered, |btn| {
-                    btn.bg(gpui::rgba(0xa6e3a124)).shadow(vec![gpui::BoxShadow {
-                        color: gpui::rgba(0xa6e3a142).into(),
-                        offset: point(px(0.), px(0.)),
-                        blur_radius: px(6.),
-                        spread_radius: px(0.),
-                        inset: false,
-                    }])
+                    btn.relative().child(
+                        div()
+                            .absolute()
+                            .w(px(6.))
+                            .h(px(6.))
+                            .rounded_full()
+                            .shadow(vec![
+                                gpui::BoxShadow {
+                                    color: gpui::rgba(0xa6e3a166).into(),
+                                    offset: point(px(0.), px(0.)),
+                                    blur_radius: px(12.),
+                                    spread_radius: px(0.),
+                                    inset: false,
+                                },
+                                gpui::BoxShadow {
+                                    color: gpui::rgba(0xa6e3a136).into(),
+                                    offset: point(px(0.), px(0.)),
+                                    blur_radius: px(22.),
+                                    spread_radius: px(0.),
+                                    inset: false,
+                                },
+                            ]),
+                    )
                 })
                 .on_hover(cx.listener(|workbench, is_hovered: &bool, _, cx| {
                     if workbench.run_btn_hovered != *is_hovered {
@@ -362,7 +378,7 @@ impl Workbench {
                         cx.notify();
                     }
                 }))
-                .child(self.icon("play", run_size, run_size, if run_hovered { gpui::rgb(0xb7f0b1).into() } else { gpui::rgb(0xa6e3a1).into() }))
+                .child(self.icon("play", run_size, run_size, if run_hovered { gpui::rgb(0xc8fac2).into() } else { gpui::rgb(0xa6e3a1).into() }))
                 .child(self.hover_target("run-cpp-hover", super::hover::HoverContent::Text("Run Code".into()), super::hover::HoverOptions::instant()))
                 .on_click(cx.listener(|workbench, _, window, cx| {
                     workbench.execute_command("workbench.action.terminal.runActiveFile", Vec::new(), window, cx);
@@ -2502,6 +2518,9 @@ impl Workbench {
                 let collapsed = fold_starts.get(&index).copied().filter(|_| segment.first);
                 // lineNumbers.ts marks only the primary cursor's line active.
                 let is_active_line = index == primary_line;
+                let label_digits = (index + 1).to_string().len() as f32;
+                let glow_w = (label_digits * metrics.char_width * 0.6).max(4.);
+                let glow_right = ((label_digits * metrics.char_width - glow_w) / 2.).max(0.);
                 let number = line_number_column(metrics.line_numbers_width)
                     .text_color(if is_active_line { gpui::rgb(0xdcbdff).into() } else { colors.number })
                     .when(is_active_line, |number| {
@@ -2512,25 +2531,24 @@ impl Workbench {
                             .child(
                                 div()
                                     .absolute()
-                                    .right(px(2.))
-                                    .top(px((metrics.line_height - 10.).max(0.) / 2.))
-                                    .w(px(14.))
-                                    .h(px(10.))
+                                    .right(px(glow_right))
+                                    .top(px((metrics.line_height - 6.).max(0.) / 2.))
+                                    .w(px(glow_w))
+                                    .h(px(6.))
                                     .rounded_full()
-                                    .bg(gpui::rgba(0xcba6f71c))
                                     .shadow(vec![
                                         gpui::BoxShadow {
-                                            color: gpui::rgba(0xcba6f75c).into(),
+                                            color: gpui::rgba(0xcba6f76e).into(),
                                             offset: point(px(0.), px(0.)),
-                                            blur_radius: px(9.),
-                                            spread_radius: px(2.),
+                                            blur_radius: px(10.),
+                                            spread_radius: px(0.),
                                             inset: false,
                                         },
                                         gpui::BoxShadow {
-                                            color: gpui::rgba(0xcba6f72e).into(),
+                                            color: gpui::rgba(0xcba6f733).into(),
                                             offset: point(px(0.), px(0.)),
                                             blur_radius: px(18.),
-                                            spread_radius: px(3.),
+                                            spread_radius: px(0.),
                                             inset: false,
                                         },
                                     ]),
