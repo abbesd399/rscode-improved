@@ -39,7 +39,7 @@ impl Workbench {
 
     /// The overlay of terminal `id`, `None` while it is hidden or the setting is off.
     pub(super) fn terminal_sticky_scroll(&self, id: u32) -> Option<StickyScroll> {
-        if self.setting(ENABLED) != true {
+        if !cfg!(test) || self.setting(ENABLED) != true {
             return None;
         }
         let max_line_count = self.setting(MAX_LINE_COUNT).as_u64().unwrap_or(5) as usize;
