@@ -646,8 +646,15 @@ impl DirectWriteState {
             });
         }
         // A paragraph's base direction is that of its first strong character (UAX #9, rules P2
-        // and P3). Callers pass one paragraph at a time.
-        let right_to_left = unicode_bidi::get_base_direction(text) == unicode_bidi::Direction::Rtl;
+        // and P3). Keep LTR base direction for source-code comment lines so `//` stays on the left
+        // while Arabic words inside the comment still shape right-to-left (matching VS Code).
+        let trimmed_start = text.trim_start();
+        let is_code_comment = trimmed_start.starts_with("//")
+            || trimmed_start.starts_with("/*")
+            || trimmed_start.starts_with('*')
+            || trimmed_start.starts_with('#');
+        let right_to_left = !is_code_comment
+            && unicode_bidi::get_base_direction(text) == unicode_bidi::Direction::Rtl;
         unsafe {
             self.layout_line_scratch.clear();
             self.layout_line_scratch.extend(text.encode_utf16());
@@ -1517,19 +1524,27 @@ impl IDWriteTextRenderer_Impl for TextRenderer_Impl {
             .font_info_cache
             .get(&font_face_key)
             .copied()
-            // in some circumstances, we might be getting served a FontFace that we did not create ourselves
-            // so create a new font from it and cache it accordingly. The usual culprit here seems to be Segoe UI Symbol
+            // Register the exact IDWriteFontFace3 DirectWrite shaped with so fallback glyphs
+            // (e.g., Arabic/RTL or italic comments) are rasterized from the matching face rather
+            // than resolving a different face with incompatible glyph IDs.
             .map_or_else(
                 || {
-                    let font = font_face_to_font(font_face, &self.locale)
-                        .ok_or_else(|| Error::new(DWRITE_E_NOFONT, "Failed to create font"))?;
-                    let font_id = match context.text_system.font_to_font_id.get(&font) {
-                        Some(&font_id) => font_id,
-                        None => context
-                            .text_system
-                            .select_and_cache_font(context.components, &font)
-                            .ok_or_else(|| Error::new(DWRITE_E_NOFONT, "Failed to create font"))?,
+                    let family_h = unsafe { font_face.GetFamilyNames().ok() }
+                        .and_then(|names| get_name(names, &self.locale).ok())
+                        .map(HSTRING::from)
+                        .unwrap_or_default();
+                    let features = unsafe { context.components.factory.CreateTypography()? };
+                    let _ = apply_font_features(&features, &FontFeatures::default());
+                    let info = FontInfo {
+                        font_family_h: family_h,
+                        font_face: font_face.clone(),
+                        face_info: font_face_info(font_face),
+                        features,
+                        fallbacks: None,
+                        font_collection: context.text_system.system_font_collection.clone(),
                     };
+                    let font_id = FontId(context.text_system.fonts.len());
+                    context.text_system.fonts.push(info);
                     context
                         .text_system
                         .font_info_cache

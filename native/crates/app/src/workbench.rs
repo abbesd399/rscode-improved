@@ -603,6 +603,10 @@ pub struct Workbench {
     pub(crate) context_menu: Option<context_menu::ContextMenu>,
     /// The activity bar's Manage button, the anchor of its menu.
     manage_bounds: Rc<Cell<gpui::Bounds<gpui::Pixels>>>,
+    /// Hover state & serial for the title-bar settings gear 90° rotation animation.
+    manage_hovered: bool,
+    manage_hover_serial: usize,
+    pub(super) run_btn_hovered: bool,
     /// Each view container title's `...`, the anchor of its menu.
     container_more_bounds: Rc<std::cell::RefCell<HashMap<&'static str, gpui::Bounds<gpui::Pixels>>>>,
     /// The container whose `...` opened the menu, with that menu's `context_menus_shown`.
@@ -1054,6 +1058,9 @@ impl Workbench {
             menus: crate::menus::workbench_menus(),
             context_menu: None,
             manage_bounds: Rc::default(),
+            manage_hovered: false,
+            manage_hover_serial: 0,
+            run_btn_hovered: false,
             container_more_bounds: Rc::default(),
             container_more_menu: None,
             context_menus_shown: 0,
@@ -1606,18 +1613,18 @@ impl Workbench {
             .px(px(18.))
             .border_1()
             .rounded(px(8.))
-            .bg(if self.command_center_debugging() { self.color("commandCenter.debuggingBackground") } else { gpui::rgba(0xcba6f70f).into() })
-            .border_color(if active { gpui::rgba(0xcba6f724).into() } else { self.color("commandCenter.inactiveBorder") })
+            .bg(if self.command_center_debugging() { self.color("commandCenter.debuggingBackground") } else { gpui::rgba(0xcba6f70a).into() })
+            .border_color(if active { gpui::rgba(0xcba6f71c).into() } else { self.color("commandCenter.inactiveBorder") })
             .text_color(if active { gpui::rgb(0xcdd6f4).into() } else { foreground })
             .hover(|center| {
                 center
-                    .bg(gpui::rgba(0xcba6f721))
-                    .border_color(gpui::rgba(0xcba6f757))
+                    .bg(gpui::rgba(0xcba6f718))
+                    .border_color(gpui::rgba(0xcba6f738))
                     .text_color(gpui::rgb(0xf8fafc))
                     .shadow(vec![gpui::BoxShadow {
-                        color: gpui::rgba(0xcba6f728).into(),
+                        color: gpui::rgba(0xcba6f71a).into(),
                         offset: gpui::point(px(0.), px(0.)),
-                        blur_radius: px(6.),
+                        blur_radius: px(4.),
                         spread_radius: px(0.),
                         inset: false,
                     }])
@@ -1791,9 +1798,48 @@ impl Workbench {
                 let actions = crate::menus::menu_actions(&workbench.menus, MenuId::GlobalActivity, &context);
                 workbench.show_context_menu_actions(actions, &context, workbench.manage_bounds.get(), Vec::new(), window, cx);
             };
-            let manage = self.icon("settings-gear", 22., 16., gpui::rgb(0xcba6f7).into())
+            let hovered = self.manage_hovered;
+            let serial = self.manage_hover_serial;
+            let gear_color: gpui::Rgba = if hovered { gpui::rgb(0xf5c2e7).into() } else { gpui::rgb(0xcba6f7).into() };
+            let gear_size = if hovered { 17.5 } else { 16. };
+            let gear_svg = gpui::svg()
+                .external_path(crate::codicons::svg_path(&self.app_root, crate::symbol_icons::svg_name("settings-gear")).to_string_lossy().into_owned())
+                .size(px(gear_size))
+                .text_color(gear_color);
+            let gear_icon: gpui::AnyElement = if serial == 0 || self.is_motion_reduced() {
+                gear_svg.into_any_element()
+            } else {
+                let ease = |t: f32| 1. - (1. - t).powi(3);
+                let duration = if hovered { std::time::Duration::from_millis(350) } else { std::time::Duration::from_millis(280) };
+                gpui::AnimationExt::with_animation(
+                    gear_svg,
+                    ("manage-gear-spin", serial),
+                    gpui::Animation::new(duration).with_easing(ease),
+                    move |icon, delta| {
+                        let turns = if hovered { (65. / 360.) * delta } else { (65. / 360.) * (1. - delta) };
+                        icon.with_transformation(gpui::Transformation::rotate(gpui::percentage(turns)))
+                    },
+                )
+                .into_any_element()
+            };
+            let manage = div()
                 .id("manage-title")
+                .w(px(26.))
+                .h(px(24.))
+                .rounded(px(6.))
+                .flex()
+                .items_center()
+                .justify_center()
                 .cursor_pointer()
+                .when(hovered, |btn| btn.bg(gpui::rgba(0xcba6f71f)))
+                .on_hover(cx.listener(|workbench, is_hovered: &bool, _, cx| {
+                    if workbench.manage_hovered != *is_hovered {
+                        workbench.manage_hovered = *is_hovered;
+                        workbench.manage_hover_serial = workbench.manage_hover_serial.wrapping_add(1);
+                        cx.notify();
+                    }
+                }))
+                .child(gear_icon)
                 .child(output_view::bounds_tracker(self.manage_bounds.clone()))
                 .child(self.hover_target("manage-title", HoverContent::Text(crate::nls::localize_key(Some("vs/workbench/browser/parts/titlebar/titlebarActions#manage"), "Manage").into_owned()), HoverOptions::instant()))
                 .on_mouse_down(MouseButton::Left, cx.listener(move |workbench, _, window, cx| show_manage_menu(workbench, window, cx)))
@@ -2331,16 +2377,16 @@ impl Workbench {
                         .rounded_r(px(2.))
                         .bg(gpui::rgb(0xcba6f7))
                         .shadow(vec![gpui::BoxShadow {
-                            color: gpui::rgba(0xcba6f788).into(),
+                            color: gpui::rgba(0xcba6f755).into(),
                             offset: gpui::point(px(0.), px(0.)),
-                            blur_radius: px(4.),
+                            blur_radius: px(2.5),
                             spread_radius: px(0.),
                             inset: false,
                         }]);
                     let _ = (selection, selection_outline);
                     row.relative()
-                        .bg(gpui::linear_gradient(90., gpui::linear_color_stop(gpui::rgba(0xcba6f738), 0.), gpui::linear_color_stop(gpui::rgba(0x89b4fa14), 1.)))
-                        .border_color(gpui::rgba(0xcba6f770))
+                        .bg(gpui::linear_gradient(90., gpui::linear_color_stop(gpui::rgba(0xcba6f724), 0.), gpui::linear_color_stop(gpui::rgba(0x89b4fa0a), 1.)))
+                        .border_color(gpui::transparent_black())
                         .text_color(selection_foreground.unwrap_or_else(|| gpui::rgb(0xffffff).into()))
                         .child(accent_bar)
                 })

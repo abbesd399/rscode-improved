@@ -27,7 +27,7 @@ const MAX_WIDTH: f32 = 600.;
 const SNAP_THRESHOLD: f32 = 20.;
 const CENTER_SNAP_RATIO: f32 = 0.25;
 /// `quickPickTop` in layout.ts while the title bar shows the command center.
-const TOP: f32 = 6.;
+const TOP: f32 = 52.;
 /// The title bar part's height, `activeContainerOffset.top` for the drag.
 const TITLE_BAR_HEIGHT: f32 = 35.;
 const ROW_HEIGHT: f32 = 22.;
@@ -429,9 +429,10 @@ impl Workbench {
         }
         let viewport = window.viewport_size();
         let width = widget_width(f32::from(viewport.width));
+        let centered_top = (f32::from(viewport.height) * 0.20).round().max(64.);
         let (top, left) = match self.quick_inputs.view_state {
-            Some((top, left)) => (top.map_or(TOP, |top| (f32::from(viewport.height) * top).round()), (f32::from(viewport.width) * left.unwrap_or(0.5) - width / 2.).round()),
-            None => (TOP, ((f32::from(viewport.width) - width) / 2.).round()),
+            Some((top, left)) => (top.map_or(centered_top, |top| (f32::from(viewport.height) * top).round()), (f32::from(viewport.width) * left.unwrap_or(0.5) - width / 2.).round()),
+            None => (centered_top, ((f32::from(viewport.width) - width) / 2.).round()),
         };
         let widget = div()
             .id("quick-input-widget")
@@ -447,14 +448,21 @@ impl Workbench {
             // cornerRadius.large under Modern UI (roundedCorners.css).
             .rounded(px(RADIUS))
             .when(!frosted, |widget| widget.bg(self.color("quickInput.background")))
-            .when(frosted, |widget| widget.child(self.frosted_glass("quickInput.background", RADIUS)))
+            .when(frosted, |widget| {
+                widget.bg(gpui::linear_gradient(
+                    180.,
+                    gpui::linear_color_stop(gpui::rgb(0x252734), 0.),
+                    gpui::linear_color_stop(gpui::rgb(0x1d1f2a), 1.),
+                ))
+            })
             .when(interactive, |widget| widget.child(self.quick_input_drag_tracker(cx)))
             .text_color(self.foreground_or("quickInput.foreground"))
-            .when_some(self.theme.color("widget.border"), |widget, border| widget.border_1().border_color(border))
-            // custom-vscode.css: deep elevation shadow + subtle purple ambient halo.
+            .border_1()
+            .border_color(rgba(0xcba6f738))
+            // Centered floating Command Palette shadow + soft purple rim halo.
             .shadow(vec![
-                BoxShadow { color: rgba(0x000000b8).into(), offset: point(px(0.), px(12.)), blur_radius: px(24.), spread_radius: px(0.), inset: false },
-                BoxShadow { color: rgba(0xcba6f720).into(), offset: point(px(0.), px(0.)), blur_radius: px(12.), spread_radius: px(0.), inset: false },
+                BoxShadow { color: rgba(0x000000b8).into(), offset: point(px(0.), px(16.)), blur_radius: px(28.), spread_radius: px(0.), inset: false },
+                BoxShadow { color: rgba(0xcba6f71c).into(), offset: point(px(0.), px(0.)), blur_radius: px(10.), spread_radius: px(0.), inset: false },
             ])
             .when(interactive, |widget| widget.on_mouse_down_out(cx.listener(|workbench, _, window, cx| workbench.quick_input_focus_lost(window, cx))))
             .when(input.shows_title_bar(), |widget| widget.child(self.quick_input_title(&input, cx)))
@@ -475,7 +483,15 @@ impl Workbench {
         let overlay = div()
             .absolute()
             .inset_0()
-            .when(interactive, |overlay| overlay.child(div().absolute().inset_0().bg(rgba(0x0a0b107a))))
+            .when(interactive, |overlay| {
+                overlay.child(
+                    div()
+                        .absolute()
+                        .inset_0()
+                        .bg(rgba(0x090a10a8))
+                        .on_mouse_down(MouseButton::Left, cx.listener(|workbench, _, window, cx| workbench.quick_input_focus_lost(window, cx))),
+                )
+            })
             .child(widget);
         if self.is_motion_reduced() {
             return interactive.then(|| overlay.into_any_element());

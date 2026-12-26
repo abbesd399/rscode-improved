@@ -335,6 +335,8 @@ impl Workbench {
         }
         let is_cpp = self.editors.active().is_some_and(|editor| super::cpp_intellisense::is_cpp_document(&editor.document().language_id, &editor.document().path));
         if is_cpp {
+            let run_hovered = self.run_btn_hovered;
+            let run_size = if run_hovered { 18. } else { 16. };
             let run_btn = div()
                 .id("run-cpp-code")
                 .debug_selector(|| "run-cpp-code".into())
@@ -345,16 +347,22 @@ impl Workbench {
                 .items_center()
                 .justify_center()
                 .cursor_pointer()
-                .hover(|btn| {
+                .when(run_hovered, |btn| {
                     btn.bg(gpui::rgba(0xa6e3a124)).shadow(vec![gpui::BoxShadow {
-                        color: gpui::rgba(0xa6e3a148).into(),
+                        color: gpui::rgba(0xa6e3a142).into(),
                         offset: point(px(0.), px(0.)),
                         blur_radius: px(6.),
                         spread_radius: px(0.),
                         inset: false,
                     }])
                 })
-                .child(self.icon("play", 16., 16., gpui::rgb(0xa6e3a1).into()))
+                .on_hover(cx.listener(|workbench, is_hovered: &bool, _, cx| {
+                    if workbench.run_btn_hovered != *is_hovered {
+                        workbench.run_btn_hovered = *is_hovered;
+                        cx.notify();
+                    }
+                }))
+                .child(self.icon("play", run_size, run_size, if run_hovered { gpui::rgb(0xb7f0b1).into() } else { gpui::rgb(0xa6e3a1).into() }))
                 .child(self.hover_target("run-cpp-hover", super::hover::HoverContent::Text("Run Code".into()), super::hover::HoverOptions::instant()))
                 .on_click(cx.listener(|workbench, _, window, cx| {
                     workbench.execute_command("workbench.action.terminal.runActiveFile", Vec::new(), window, cx);
@@ -1101,31 +1109,26 @@ impl Workbench {
                 .rounded_b(px(2.))
                 .bg(gpui::rgb(0xcba6f7))
                 .shadow(vec![gpui::BoxShadow {
-                    color: gpui::rgba(0xcba6f780).into(),
+                    color: gpui::rgba(0xcba6f766).into(),
                     offset: point(px(0.), px(0.)),
-                    blur_radius: px(3.),
+                    blur_radius: px(2.5),
                     spread_radius: px(0.),
                     inset: false,
                 }]);
-            fill.bg(gpui::linear_gradient(180., gpui::linear_color_stop(gpui::rgba(0xcba6f729), 0.), gpui::linear_color_stop(gpui::rgb(0x282c34), 1.)))
+            fill.bg(gpui::linear_gradient(
+                180.,
+                gpui::linear_color_stop(gpui::rgb(0x2b2d3c), 0.),
+                gpui::linear_color_stop(gpui::rgb(0x222430), 1.),
+            ))
                 .border_1()
-                .border_color(gpui::rgba(0xcba6f75c))
-                .shadow(vec![
-                    gpui::BoxShadow {
-                        color: gpui::rgba(0xcba6f726).into(),
-                        offset: point(px(0.), px(0.)),
-                        blur_radius: px(5.),
-                        spread_radius: px(0.),
-                        inset: false,
-                    },
-                    gpui::BoxShadow {
-                        color: gpui::rgba(0xffffff12).into(),
-                        offset: point(px(0.), px(1.)),
-                        blur_radius: px(0.5),
-                        spread_radius: px(0.),
-                        inset: true,
-                    },
-                ])
+                .border_color(gpui::rgba(0xcba6f738))
+                .shadow(vec![gpui::BoxShadow {
+                    color: gpui::rgba(0xcba6f71a).into(),
+                    offset: point(px(0.), px(0.)),
+                    blur_radius: px(4.),
+                    spread_radius: px(0.),
+                    inset: false,
+                }])
                 .child(top_accent)
         } else {
             fill.bg(gpui::transparent_black())
@@ -2484,10 +2487,12 @@ impl Workbench {
                 let shift = (segment.start_x(&layout) - segment.indent as f32) * char_width;
                 let collapsed = fold_starts.get(&index).copied().filter(|_| segment.first);
                 // lineNumbers.ts marks only the primary cursor's line active.
+                let is_active_line = index == primary_line;
                 let number = line_number_column(metrics.line_numbers_width)
-                    .text_color(if index == primary_line { colors.active_number } else { colors.number })
+                    .text_color(if is_active_line { gpui::rgb(0xcba6f7).into() } else { colors.number })
+                    .when(is_active_line, |number| number.font_weight(gpui::FontWeight::BOLD).text_size(px(metrics.font_size * 1.08)))
                     // lineNumbers.css `.relative-current-line-number`: the cursor's line number aligns left.
-                    .when(metrics.line_numbers == LineNumbers::Relative && index == primary_line, |number| number.text_left())
+                    .when(metrics.line_numbers == LineNumbers::Relative && is_active_line, |number| number.text_left())
                     // testing.css `.coverage-deco-gutter::before`: the fill sits under the number.
                     .when_some(coverage.get(&index).and_then(|line| self.coverage_gutter(*line)), |number, gutter| number.relative().child(gutter))
                     .on_mouse_move(cx.listener(move |workbench, _: &MouseMoveEvent, _, _| workbench.testing.coverage.line_numbers_target = Some(model_id)))
@@ -2659,13 +2664,24 @@ impl Workbench {
                 for (_, bytes) in bracket_matches.iter().flat_map(|(pair, _)| pair).filter(|(line, _)| *line == index) {
                     let (start, end) = layout.range(text[..bytes.start].chars().count(), text[..bytes.end].chars().count());
                     let (start, end) = (start * char_width, end * char_width);
-                    let mut bracket = div().absolute().top_0().h_full().left(px(start)).w(px(end - start));
-                    if let Some(background) = bracket_box.0 {
-                        bracket = bracket.bg(background);
-                    }
-                    if let Some(border) = bracket_box.1 {
-                        bracket = bracket.border_1().border_color(border);
-                    }
+                    let _ = bracket_box;
+                    let bracket = div()
+                        .absolute()
+                        .top_0()
+                        .h_full()
+                        .left(px(start))
+                        .w(px(end - start))
+                        .rounded(px(4.))
+                        .bg(gpui::rgba(0xcba6f733))
+                        .border_1()
+                        .border_color(gpui::rgba(0xcba6f78c))
+                        .shadow(vec![gpui::BoxShadow {
+                            color: gpui::rgba(0xcba6f740).into(),
+                            offset: point(px(0.), px(0.)),
+                            blur_radius: px(4.),
+                            spread_radius: px(0.),
+                            inset: false,
+                        }]);
                     content = content.child(bracket);
                 }
                 content = content.children(self.unicode_highlight_boxes(editor, index, unicode.as_ref(), char_width));
@@ -2785,8 +2801,13 @@ impl Workbench {
                         continue;
                     }
                     // viewCursor.ts: a 2px cursor sits 1px left, between the chars.
-                    // custom-vscode.css: purple-to-blue gradient cursor with neon glow.
-                    let left = if x >= 1. { x - 1. } else { x };
+                    // Smooth glide on typing/deleting + purple-to-blue gradient with soft neon glow.
+                    let drawn_x = if cursor_index == 0 {
+                        self.smooth_cursor_x(editor.model_id, view_line, x, window)
+                    } else {
+                        x
+                    };
+                    let left = if drawn_x >= 1. { drawn_x - 1. } else { drawn_x };
                     let _ = color;
                     content = content.child(
                         div()
@@ -2804,16 +2825,16 @@ impl Workbench {
                             ))
                             .shadow(vec![
                                 gpui::BoxShadow {
-                                    color: gpui::rgba(0xcba6f7cc).into(),
+                                    color: gpui::rgba(0xcba6f799).into(),
                                     offset: point(px(0.), px(0.)),
-                                    blur_radius: px(6.),
+                                    blur_radius: px(4.5),
                                     spread_radius: px(0.),
                                     inset: false,
                                 },
                                 gpui::BoxShadow {
-                                    color: gpui::rgba(0x89b4fa8c).into(),
+                                    color: gpui::rgba(0x89b4fa66).into(),
                                     offset: point(px(0.), px(0.)),
-                                    blur_radius: px(2.),
+                                    blur_radius: px(1.5),
                                     spread_radius: px(0.),
                                     inset: false,
                                 },
@@ -3454,9 +3475,9 @@ impl Workbench {
                     (&range_lines, range_color, (lanes.full_x, lanes.full_width)),
                     (&info_lines, info_color, (lanes.right_x, lanes.right_width)),
                     (&error_lines, error_color, (lanes.right_x, lanes.right_width)),
-                    (&marker_info_lines, marker_info, (lanes.right_x, lanes.right_width)),
-                    (&marker_warning_lines, marker_warning, (lanes.right_x, lanes.right_width)),
-                    (&marker_error_lines, marker_error, (lanes.right_x, lanes.right_width)),
+                    (&marker_info_lines, gpui::transparent_black().into(), (lanes.right_x, lanes.right_width)),
+                    (&marker_warning_lines, gpui::transparent_black().into(), (lanes.right_x, lanes.right_width)),
+                    (&marker_error_lines, gpui::transparent_black().into(), (lanes.right_x, lanes.right_width)),
                     (&resolved_lines, resolved, center),
                     (&unresolved_lines, unresolved, center),
                     (&draft_lines, draft, center),
@@ -3467,6 +3488,9 @@ impl Workbench {
                     (&find_lines, find_color, center),
                     (&current_find_lines, find_color, center),
                 ] {
+                    if color.a == 0. {
+                        continue;
+                    }
                     let mut previous: Option<(f32, f32)> = None;
                     for (start_line, end_line) in lines {
                         let mut y1 = (line_top(*start_line) * ratio).floor();

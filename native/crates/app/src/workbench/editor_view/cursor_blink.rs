@@ -33,6 +33,12 @@ pub(in crate::workbench) struct CursorBlink {
     /// The view the cursors drew in last: a toggle redraws it alone (a cached part view or the Workbench).
     view: Option<EntityId>,
     interval: Option<Task<()>>,
+    /// Smooth caret horizontal glide state (matching VS Code `cursorSmoothCaretAnimation: "on"`).
+    smooth_editor: Option<u32>,
+    smooth_line: usize,
+    smooth_from_x: f32,
+    smooth_to_x: f32,
+    smooth_started: Option<Instant>,
 }
 
 /// How the cursors draw in a frame: viewCursors.css's `opacity` and `.cursor-expand`'s `scaleY` (about the center).
@@ -104,7 +110,53 @@ pub(in crate::workbench) const EDITOR_OPTION_NAMES: [&str; 171] = [
     "wordWrapOverride1", "wordWrapOverride2", "wrapOnEscapedLineFeeds", "wrappingIndent", "wrappingStrategy",
 ];
 
+/// Duration of smooth caret glide when typing, deleting, or stepping horizontally.
+const SMOOTH_CARET_MS: f32 = 85.;
+
 impl Workbench {
+    /// Smoothly interpolates the primary caret's horizontal position when typing or deleting
+    /// on the same line, matching VS Code's `editor.cursorSmoothCaretAnimation: "on"`.
+    pub(in crate::workbench) fn smooth_cursor_x(&self, editor_id: u32, view_line: usize, target_x: f32, window: &mut Window) -> f32 {
+        if self.is_motion_reduced() {
+            return target_x;
+        }
+        let mut blink = self.cursor_blink.borrow_mut();
+        let now = Instant::now();
+        if blink.smooth_editor != Some(editor_id) || blink.smooth_line != view_line {
+            blink.smooth_editor = Some(editor_id);
+            blink.smooth_line = view_line;
+            blink.smooth_from_x = target_x;
+            blink.smooth_to_x = target_x;
+            blink.smooth_started = None;
+            return target_x;
+        }
+        let current_x = if let Some(started) = blink.smooth_started {
+            let t = (now.saturating_duration_since(started).as_secs_f32() * 1000. / SMOOTH_CARET_MS).clamp(0., 1.);
+            let eased = 1. - (1. - t).powi(3);
+            blink.smooth_from_x + (blink.smooth_to_x - blink.smooth_from_x) * eased
+        } else {
+            blink.smooth_to_x
+        };
+        if (target_x - blink.smooth_to_x).abs() > 0.25 {
+            blink.smooth_from_x = current_x;
+            blink.smooth_to_x = target_x;
+            blink.smooth_started = Some(now);
+            window.request_animation_frame();
+            return current_x;
+        }
+        if let Some(started) = blink.smooth_started {
+            let t = (now.saturating_duration_since(started).as_secs_f32() * 1000. / SMOOTH_CARET_MS).clamp(0., 1.);
+            if t < 1. {
+                let eased = 1. - (1. - t).powi(3);
+                window.request_animation_frame();
+                return blink.smooth_from_x + (blink.smooth_to_x - blink.smooth_from_x) * eased;
+            }
+            blink.smooth_started = None;
+            blink.smooth_from_x = target_x;
+        }
+        target_x
+    }
+
     /// The focused `editor`'s cursors in this frame, `None` while hidden. `editor.cursorBlinking` "blink" toggles them
     /// every 500ms (`_cursorFlatBlinkInterval`); "smooth", "phase" and "expand" run their CSS animation 500ms after the
     /// cursors last changed (`_startCursorBlinkAnimation`); "solid" and a read-only editor keep them.

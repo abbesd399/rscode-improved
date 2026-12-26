@@ -127,19 +127,19 @@ impl Workbench {
                     .when(active, |tab| {
                         tab.bg(gpui::linear_gradient(
                             135.,
-                            gpui::linear_color_stop(gpui::rgba(0xcba6f738), 0.),
-                            gpui::linear_color_stop(gpui::rgba(0x89b4fa1a), 1.),
+                            gpui::linear_color_stop(gpui::rgba(0xcba6f71f), 0.),
+                            gpui::linear_color_stop(gpui::rgba(0x89b4fa0d), 1.),
                         ))
-                        .border_color(gpui::rgba(0xcba6f75c))
+                        .border_color(gpui::rgba(0xcba6f72e))
                         .shadow(vec![gpui::BoxShadow {
-                            color: gpui::rgba(0xcba6f72e).into(),
+                            color: gpui::rgba(0xcba6f71a).into(),
                             offset: gpui::point(px(0.), px(0.)),
-                            blur_radius: px(6.),
+                            blur_radius: px(3.),
                             spread_radius: px(0.),
                             inset: false,
                         }])
                     })
-                    .when(!active, |tab| tab.border_color(gpui::transparent_black()).hover(|t| t.bg(gpui::rgba(0xcba6f717)).border_color(gpui::rgba(0xcba6f72e))))
+                    .when(!active, |tab| tab.border_color(gpui::transparent_black()).hover(|t| t.bg(gpui::rgba(0xcba6f712)).border_color(gpui::transparent_black())))
                     .child(self.compact_activity_icon(command, color, hover_color).h(px(24.)));
                 let tab = self.action_bar_item(COMPACT_ACTIVITY_BAR, command, tab, cx);
                 Some(

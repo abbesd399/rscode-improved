@@ -105,7 +105,7 @@ const CPP_SNIPPETS: &[(&str, &str, &str)] = &[
     (
         "main",
         "C++ Main Template",
-        "int main()\n{\n\t$0\n\treturn 0;\n}",
+        "#include <iostream>\nusing namespace std;\n\nint main()\n{\n\t$0\n\treturn 0;\n}",
     ),
     (
         "for",
@@ -688,13 +688,24 @@ fn parse_cpp_symbols(lines: &[String]) -> CppSymbols {
             }
         }
 
-        // Inside a struct/class body, capture member fields like `int val;` or `node *g;`
+        // Inside a struct/class body, capture member fields including arrays (`int Tete[maxNoeuds + 1];`)
+        // and comma-separated declarations (`int N, M;`).
         if let Some((ref sname, start_depth)) = current_struct {
             if brace_depth > start_depth && trimmed.ends_with(';') && !trimmed.contains('(') {
                 let stmt = trimmed.trim_end_matches(';').trim();
-                let stmt = stmt.split('=').next().unwrap_or(stmt).trim();
-                if let Some((ftype, fname)) = parse_decl_type_and_name(stmt) {
-                    symbols.structs.entry(sname.clone()).or_default().push((fname, ftype));
+                let mut parts = stmt.split(',');
+                if let Some(first_part) = parts.next() {
+                    let first_clean = strip_array_and_init(first_part);
+                    if let Some((ftype, fname)) = parse_decl_type_and_name(&first_clean) {
+                        symbols.structs.entry(sname.clone()).or_default().push((fname, ftype.clone()));
+                        for extra in parts {
+                            let extra_clean = strip_array_and_init(extra);
+                            let extra_name = extra_clean.trim_start_matches(['*', '&', ' ', '	']).trim();
+                            if !extra_name.is_empty() && extra_name.chars().all(is_ident_char) {
+                                symbols.structs.entry(sname.clone()).or_default().push((extra_name.to_string(), ftype.clone()));
+                            }
+                        }
+                    }
                 }
             }
         } else {
@@ -724,15 +735,27 @@ fn parse_cpp_symbols(lines: &[String]) -> CppSymbols {
                 }
             }
 
-            // Detect local/global variable declarations: `node *n = new node;` or `queue<int> q;`
+            // Detect local/global variable declarations: `node *n = new node;`, `int N, M;`, `int Tete[100];`
             if trimmed.ends_with(';') && !trimmed.starts_with("return") && !trimmed.starts_with("using") {
-                let lhs = trimmed.trim_end_matches(';').split('=').next().unwrap_or("").trim();
-                if !lhs.contains('(') && !lhs.contains("<<") && !lhs.contains(">>") && !lhs.contains("->") && !lhs.contains('.') {
-                    if let Some((vtype, vname)) = parse_decl_type_and_name(lhs) {
-                        let is_ptr = vtype.contains('*');
-                        let base = clean_base_type(&vtype);
-                        if !matches!(base.as_str(), "return" | "delete" | "throw" | "case" | "else") {
-                            symbols.variables.insert(vname, (base, is_ptr));
+                let stmt = trimmed.trim_end_matches(';').trim();
+                if !stmt.contains('(') && !stmt.contains("<<") && !stmt.contains(">>") && !stmt.contains("->") && !stmt.contains('.') {
+                    let mut parts = stmt.split(',');
+                    if let Some(first_part) = parts.next() {
+                        let first_clean = strip_array_and_init(first_part);
+                        if let Some((vtype, vname)) = parse_decl_type_and_name(&first_clean) {
+                            let is_ptr = vtype.contains('*');
+                            let base = clean_base_type(&vtype);
+                            if !matches!(base.as_str(), "return" | "delete" | "throw" | "case" | "else") {
+                                symbols.variables.insert(vname, (base.clone(), is_ptr));
+                                for extra in parts {
+                                    let extra_clean = strip_array_and_init(extra);
+                                    let extra_ptr = extra_clean.contains('*');
+                                    let extra_name = extra_clean.trim_start_matches(['*', '&', ' ', '	']).trim();
+                                    if !extra_name.is_empty() && extra_name.chars().all(is_ident_char) {
+                                        symbols.variables.insert(extra_name.to_string(), (base.clone(), extra_ptr));
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -755,6 +778,11 @@ fn parse_cpp_symbols(lines: &[String]) -> CppSymbols {
         }
     }
     symbols
+}
+
+fn strip_array_and_init(decl: &str) -> String {
+    let no_init = decl.split('=').next().unwrap_or(decl).trim();
+    no_init.split('[').next().unwrap_or(no_init).trim().to_string()
 }
 
 fn clean_base_type(raw: &str) -> String {
