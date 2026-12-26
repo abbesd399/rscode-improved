@@ -608,6 +608,8 @@ pub struct Workbench {
     manage_hover_serial: usize,
     pub(super) run_btn_hovered: bool,
     pub(super) cpp_diagnostics_versions: std::collections::HashMap<String, u32>,
+    startup_intro_started: Option<std::time::Instant>,
+    startup_intro_done: bool,
     /// Each view container title's `...`, the anchor of its menu.
     container_more_bounds: Rc<std::cell::RefCell<HashMap<&'static str, gpui::Bounds<gpui::Pixels>>>>,
     /// The container whose `...` opened the menu, with that menu's `context_menus_shown`.
@@ -815,6 +817,7 @@ impl Render for Workbench {
         self.with_group(main_group, |workbench| workbench.sync_window_title(window));
         // The labels drawn above asked for the decorations they lack.
         self.send_decoration_requests(window.current_view(), cx);
+        let startup_intro = self.startup_intro_overlay(viewport, inset, window);
         div()
             .relative()
             .size_full()
@@ -871,6 +874,7 @@ impl Render for Workbench {
                     workbench.set_menubar_unfocused(window, cx);
                 }
             }))
+            .children(startup_intro)
             // style.css: .macos-tahoe windows round 16px, older macOS 10px.
             .when_some(window_border, |root, border| root.child(div().absolute().inset_0().border_1().rounded(px(if is_tahoe_or_newer() { 16. } else { 10. })).border_color(border)))
     }
@@ -1063,6 +1067,8 @@ impl Workbench {
             manage_hover_serial: 0,
             run_btn_hovered: false,
             cpp_diagnostics_versions: std::collections::HashMap::new(),
+            startup_intro_started: None,
+            startup_intro_done: cfg!(test),
             container_more_bounds: Rc::default(),
             container_more_menu: None,
             context_menus_shown: 0,
@@ -1562,6 +1568,138 @@ impl Workbench {
     /// The window's title bar; an editor window's has its compact mode and always on top toggles in place of the
     /// layout controls, and its border. A compact one has no command center and shows the editor actions.
     /// NativeTitlebarPart.minimumHeight: DEFAULT_CUSTOM_TITLEBAR_HEIGHT with the command center, else macTitlebarSize.
+    /// Smooth GPU-accelerated startup intro:
+    /// 1) App logo pops into the center of the window over a clean dark veil.
+    /// 2) Glides smoothly with cubic ease-in-out to the exact top-left title-bar icon slot while shrinking to 26px.
+    /// 3) Dark veil fades out to reveal the editor, then the overlay unmounts with zero ongoing overhead.
+    fn startup_intro_overlay(&mut self, viewport: gpui::Size<gpui::Pixels>, inset: f32, window: &mut Window) -> Option<Div> {
+        if self.startup_intro_done {
+            return None;
+        }
+        let vw = f32::from(viewport.width);
+        let vh = f32::from(viewport.height);
+        if self.is_motion_reduced() || vw < 120. || vh < 120. {
+            self.startup_intro_done = true;
+            return None;
+        }
+
+        const POP_MS: f32 = 240.;
+        const HOLD_END_MS: f32 = 400.;
+        const FLIGHT_END_MS: f32 = 920.;
+        const VEIL_FADE_START_MS: f32 = 620.;
+        const VEIL_FADE_END_MS: f32 = 1140.;
+        const LOGO_HANDOFF_START_MS: f32 = 920.;
+        const LOGO_HANDOFF_END_MS: f32 = 1080.;
+        const TOTAL_MS: f32 = 1160.;
+
+        let started = *self.startup_intro_started.get_or_insert_with(std::time::Instant::now);
+        let elapsed = started.elapsed().as_secs_f32() * 1000.;
+        if elapsed >= TOTAL_MS {
+            self.startup_intro_done = true;
+            return None;
+        }
+
+        window.request_animation_frame();
+
+        let ease_out_cubic = |t: f32| 1. - (1. - t.clamp(0., 1.)).powi(3);
+        let ease_in_out_cubic = |t: f32| {
+            let t = t.clamp(0., 1.);
+            if t < 0.5 { 4. * t * t * t } else { 1. - (-2. * t + 2.).powi(3) / 2. }
+        };
+
+        let start_cx = vw * 0.5;
+        let start_cy = vh * 0.5;
+        let end_cx = inset + 22.;
+        let end_cy = inset + self.title_bar_height(false) * 0.5;
+
+        let (cx_pos, cy_pos, size, logo_opacity, halo_opacity) = if elapsed < POP_MS {
+            let t = ease_out_cubic(elapsed / POP_MS);
+            (start_cx, start_cy, 76. + (116. - 76.) * t, t, t)
+        } else if elapsed < HOLD_END_MS {
+            (start_cx, start_cy, 116., 1., 1.)
+        } else if elapsed < FLIGHT_END_MS {
+            let raw = (elapsed - HOLD_END_MS) / (FLIGHT_END_MS - HOLD_END_MS);
+            let t = ease_in_out_cubic(raw);
+            let cx_p = start_cx + (end_cx - start_cx) * t;
+            let cy_p = start_cy + (end_cy - start_cy) * t;
+            let sz = 116. + (26. - 116.) * t;
+            let halo = (1. - ease_out_cubic(raw * 1.15)).max(0.);
+            (cx_p, cy_p, sz, 1., halo)
+        } else {
+            let handoff = ((elapsed - LOGO_HANDOFF_START_MS) / (LOGO_HANDOFF_END_MS - LOGO_HANDOFF_START_MS)).clamp(0., 1.);
+            (end_cx, end_cy, 26., 1. - ease_out_cubic(handoff), 0.)
+        };
+
+        let veil_opacity = if elapsed < VEIL_FADE_START_MS {
+            1.
+        } else {
+            let t = (elapsed - VEIL_FADE_START_MS) / (VEIL_FADE_END_MS - VEIL_FADE_START_MS);
+            (1. - ease_out_cubic(t)).max(0.)
+        };
+
+        let bg = self.shell_background(true);
+        let halo_size = (size * 0.65).max(16.);
+
+        Some(
+            div()
+                .absolute()
+                .inset_0()
+                .overflow_hidden()
+                .when(veil_opacity > 0.005, |layer| {
+                    layer.child(
+                        div()
+                            .absolute()
+                            .inset_0()
+                            .bg(bg)
+                            .opacity(veil_opacity),
+                    )
+                })
+                .when(halo_opacity > 0.01, |layer| {
+                    layer.child(
+                        div()
+                            .absolute()
+                            .left(px(cx_pos - halo_size * 0.5))
+                            .top(px(cy_pos - halo_size * 0.5))
+                            .w(px(halo_size))
+                            .h(px(halo_size))
+                            .rounded_full()
+                            .opacity(halo_opacity)
+                            .shadow(vec![
+                                gpui::BoxShadow {
+                                    color: gpui::rgba(0xcba6f755).into(),
+                                    offset: gpui::point(px(0.), px(0.)),
+                                    blur_radius: px(32.),
+                                    spread_radius: px(0.),
+                                    inset: false,
+                                },
+                                gpui::BoxShadow {
+                                    color: gpui::rgba(0x9b6df030).into(),
+                                    offset: gpui::point(px(0.), px(0.)),
+                                    blur_radius: px(60.),
+                                    spread_radius: px(0.),
+                                    inset: false,
+                                },
+                            ]),
+                    )
+                })
+                .when(logo_opacity > 0.005, |layer| {
+                    layer.child(
+                        div()
+                            .absolute()
+                            .left(px(cx_pos - size * 0.5))
+                            .top(px(cy_pos - size * 0.5))
+                            .w(px(size))
+                            .h(px(size))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .opacity(logo_opacity)
+                            .child(gpui::img(self.app_logo.clone()).size(px(size))),
+                    )
+                }),
+        )
+    }
+
     fn title_bar_height(&self, compact: bool) -> f32 {
         let command_center_visible = !compact && self.setting("window.commandCenter") != Value::Bool(false);
         match (command_center_visible, is_tahoe_or_newer()) {
@@ -1615,18 +1753,18 @@ impl Workbench {
             .px(px(18.))
             .border_1()
             .rounded(px(8.))
-            .bg(if self.command_center_debugging() { self.color("commandCenter.debuggingBackground") } else { gpui::rgba(0xcba6f70f).into() })
-            .border_color(if active { gpui::rgba(0xcba6f724).into() } else { self.color("commandCenter.inactiveBorder") })
+            .bg(if self.command_center_debugging() { self.color("commandCenter.debuggingBackground") } else { gpui::rgba(0xcba6f70a).into() })
+            .border_color(if active { gpui::rgba(0xcba6f71c).into() } else { self.color("commandCenter.inactiveBorder") })
             .text_color(if active { gpui::rgb(0xcdd6f4).into() } else { foreground })
             .hover(|center| {
                 center
-                    .bg(gpui::rgba(0xcba6f721))
-                    .border_color(gpui::rgba(0xcba6f757))
+                    .bg(gpui::rgba(0xcba6f718))
+                    .border_color(gpui::rgba(0xcba6f738))
                     .text_color(gpui::rgb(0xf8fafc))
                     .shadow(vec![gpui::BoxShadow {
-                        color: gpui::rgba(0xcba6f724).into(),
+                        color: gpui::rgba(0xcba6f71a).into(),
                         offset: gpui::point(px(0.), px(0.)),
-                        blur_radius: px(6.),
+                        blur_radius: px(4.),
                         spread_radius: px(0.),
                         inset: false,
                     }])
@@ -2387,8 +2525,8 @@ impl Workbench {
                         }]);
                     let _ = (selection, selection_outline);
                     row.relative()
-                        .bg(gpui::linear_gradient(90., gpui::linear_color_stop(gpui::rgba(0xcba6f738), 0.), gpui::linear_color_stop(gpui::rgba(0x89b4fa14), 1.)))
-                        .border_color(gpui::rgba(0xcba6f770))
+                        .bg(gpui::linear_gradient(90., gpui::linear_color_stop(gpui::rgba(0xcba6f724), 0.), gpui::linear_color_stop(gpui::rgba(0x89b4fa0a), 1.)))
+                        .border_color(gpui::transparent_black())
                         .text_color(selection_foreground.unwrap_or_else(|| gpui::rgb(0xffffff).into()))
                         .child(accent_bar)
                 })
