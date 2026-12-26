@@ -16,7 +16,7 @@ use crate::suggest::{INSERT_AS_SNIPPET, KIND_KEYWORD, KIND_SNIPPET};
 /// Built-in C/C++ completion provider handle (below `UNSUPPORTED_SETTINGS_PROVIDER`).
 pub(super) const CPP_INTELLISENSE_PROVIDER: u64 = u64::MAX - 6;
 const CPP_DIAGNOSTICS_OWNER: &str = "cpp";
-const CPP_DIAGNOSTICS_DELAY: Duration = Duration::from_millis(180);
+const CPP_DIAGNOSTICS_DELAY: Duration = Duration::from_millis(350);
 
 // CompletionItemKind numeric constants matching `symbol_icons.rs`.
 const KIND_METHOD: u64 = 0;
@@ -108,19 +108,49 @@ const CPP_SNIPPETS: &[(&str, &str, &str)] = &[
         "#include <iostream>\nusing namespace std;\n\nint main()\n{\n\t$0\n\treturn 0;\n}",
     ),
     (
+        "cout",
+        "cout << ... << endl;",
+        "cout << ${1:value} << endl;$0",
+    ),
+    (
+        "coutn",
+        "cout << ...; (without endl)",
+        "cout << ${1:value};$0",
+    ),
+    (
+        "cin",
+        "cin >> ...;",
+        "cin >> ${1:var};$0",
+    ),
+    (
         "for",
-        "for loop",
+        "for loop (0 to n-1)",
         "for (int ${1:i} = 0; ${1:i} < ${2:n}; ${1:i}++)\n{\n\t$0\n}",
+    ),
+    (
+        "for1",
+        "for loop (1 to n)",
+        "for (int ${1:i} = 1; ${1:i} <= ${2:n}; ${1:i}++)\n{\n\t$0\n}",
+    ),
+    (
+        "forrev",
+        "reverse for loop (n down to 1)",
+        "for (int ${1:i} = ${2:n}; ${1:i} >= 1; ${1:i}--)\n{\n\t$0\n}",
     ),
     (
         "forr",
         "range-based for loop",
-        "for (auto &${1:item} : ${2:container})\n{\n\t$0\n}",
+        "for (auto& ${1:item} : ${2:container})\n{\n\t$0\n}",
     ),
     (
         "while",
         "while loop",
         "while (${1:condition})\n{\n\t$0\n}",
+    ),
+    (
+        "dowhile",
+        "do-while loop",
+        "do\n{\n\t$0\n} while (${1:condition});",
     ),
     (
         "if",
@@ -130,12 +160,22 @@ const CPP_SNIPPETS: &[(&str, &str, &str)] = &[
     (
         "ifelse",
         "if / else statement",
-        "if (${1:condition})\n{\n\t$1\n}\nelse\n{\n\t$0\n}",
+        "if (${1:condition})\n{\n\t$2\n}\nelse\n{\n\t$0\n}",
     ),
     (
         "struct",
         "struct definition",
         "struct ${1:node}\n{\n\t$0\n};",
+    ),
+    (
+        "node",
+        "linked list / graph node struct",
+        "struct ${1:bloc}\n{\n\tint ${2:val};\n\t${1:bloc} *${3:svt};\n};$0",
+    ),
+    (
+        "func",
+        "function definition",
+        "${1:void} ${2:name}(${3:})\n{\n\t$0\n}",
     ),
     (
         "class",
@@ -148,14 +188,34 @@ const CPP_SNIPPETS: &[(&str, &str, &str)] = &[
         "switch (${1:expr})\n{\ncase ${2:value}:\n\t$0\n\tbreak;\ndefault:\n\tbreak;\n}",
     ),
     (
-        "cout",
-        "cout output line",
-        "cout << ${1:value} << endl;$0",
+        "vec",
+        "vector<T> declaration",
+        "vector<${1:int}> ${2:v};$0",
     ),
     (
-        "cin",
-        "cin input",
-        "cin >> ${1:var};$0",
+        "que",
+        "queue<T> declaration",
+        "queue<${1:int}> ${2:F};$0",
+    ),
+    (
+        "stk",
+        "stack<T> declaration",
+        "stack<${1:int}> ${2:P};$0",
+    ),
+    (
+        "bfs",
+        "iterative BFS loop (queue)",
+        "queue<int> F;\nmarque[${1:s}] = true;\nF.push(${1:s});\nwhile (!F.empty())\n{\n\tint x = F.front();\n\tF.pop();\n\t$0\n}",
+    ),
+    (
+        "dfs",
+        "iterative DFS loop (stack)",
+        "stack<int> P;\nmarque[${1:s}] = true;\nP.push(${1:s});\nwhile (!P.empty())\n{\n\tint x = P.top();\n\t$0\n}",
+    ),
+    (
+        "inc",
+        "#include <header>",
+        "#include <${1:iostream}>$0",
     ),
     (
         "include",
@@ -470,8 +530,9 @@ impl Workbench {
                 .background_executor()
                 .spawn(async move {
                     jobs.into_iter()
-                        .map(|(uri_string, uri, version, lines)| {
-                            let markers = analyze_cpp_diagnostics(&lines);
+                        .map(|(uri_string, uri, version, path, lines)| {
+                            let markers = analyze_cpp_with_compiler(&lines, &path)
+                                .unwrap_or_else(|| analyze_cpp_diagnostics(&lines));
                             (uri_string, uri, version, markers)
                         })
                         .collect::<Vec<_>>()
@@ -486,7 +547,7 @@ impl Workbench {
         }));
     }
 
-    fn snapshot_dirty_cpp_editors(&mut self, cx: &mut Context<Self>) -> Vec<(String, Value, u32, Vec<String>)> {
+    fn snapshot_dirty_cpp_editors(&mut self, cx: &mut Context<Self>) -> Vec<(String, Value, u32, std::path::PathBuf, Vec<String>)> {
         let mut open = std::collections::HashSet::new();
         let mut jobs = Vec::new();
         for editor in &self.editors.editors {
@@ -500,7 +561,7 @@ impl Workbench {
             if self.cpp_diagnostics_versions.get(&uri_string).copied() == Some(version) {
                 continue;
             }
-            jobs.push((uri_string, document.uri(), version, document.lines.clone()));
+            jobs.push((uri_string, document.uri(), version, document.path.clone(), document.lines.clone()));
         }
         self.cpp_diagnostics_versions.retain(|uri, _| open.contains(uri));
         let stale: Vec<String> = self
@@ -881,6 +942,113 @@ fn make_marker(severity: u8, line: usize, start_col: usize, end_col: usize, mess
 }
 
 /// Real-time C/C++ diagnostic analyzer producing VS Code-style red error squiggles & warnings.
+/// Runs real `g++`/`gcc -fsyntax-only` silently in the background via stdin so real C/C++ compiler
+/// errors and warnings appear immediately while typing (before clicking Run). Returns `None` if no
+/// compiler is found in PATH, allowing seamless fallback to `analyze_cpp_diagnostics`.
+fn analyze_cpp_with_compiler(lines: &[String], path: &Path) -> Option<Vec<Value>> {
+    use std::io::Write;
+    use std::process::{Command, Stdio};
+
+    let is_c = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| e.eq_ignore_ascii_case("c"));
+    let compiler = if is_c { "gcc" } else { "g++" };
+
+    let mut cmd = Command::new(compiler);
+    if !is_c {
+        cmd.arg("-std=c++17");
+    }
+    cmd.args([
+        "-fsyntax-only",
+        "-Wall",
+        "-Wno-unused-variable",
+        "-Wno-unused-parameter",
+        "-fdiagnostics-color=never",
+        "-fno-diagnostics-show-caret",
+        "-x",
+        if is_c { "c" } else { "c++" },
+    ]);
+    if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
+        cmd.arg("-I").arg(parent);
+    }
+    cmd.arg("-")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped());
+
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        // CREATE_NO_WINDOW: prevents a black console window from flashing while typing.
+        cmd.creation_flags(0x0800_0000);
+    }
+
+    let mut child = cmd.spawn().ok()?;
+    if let Some(mut stdin) = child.stdin.take() {
+        let source = lines.join("\n");
+        let _ = stdin.write_all(source.as_bytes());
+    }
+    let output = child.wait_with_output().ok()?;
+    let stderr = String::from_utf8_lossy(&output.stderr);
+
+    let mut markers = Vec::new();
+    let mut seen: HashSet<(usize, usize, String)> = HashSet::new();
+
+    for diag_line in stderr.lines() {
+        let Some(rest) = diag_line.strip_prefix("<stdin>:") else {
+            continue;
+        };
+        let mut parts = rest.splitn(4, ':');
+        let Some(line_no) = parts.next().and_then(|s| s.trim().parse::<usize>().ok()) else {
+            continue;
+        };
+        let Some(col_no) = parts.next().and_then(|s| s.trim().parse::<usize>().ok()) else {
+            continue;
+        };
+        let Some(kind_raw) = parts.next() else {
+            continue;
+        };
+        let Some(msg_raw) = parts.next() else {
+            continue;
+        };
+
+        let kind = kind_raw.trim();
+        let severity = match kind {
+            "error" | "fatal error" => ERROR,
+            "warning" => WARNING,
+            _ => continue,
+        };
+        let message = msg_raw.trim();
+        if message.is_empty() || !seen.insert((line_no, col_no, message.to_string())) {
+            continue;
+        }
+
+        let start_col = col_no.max(1);
+        let end_col = lines
+            .get(line_no.saturating_sub(1))
+            .map(|src_line| {
+                let chars: Vec<char> = src_line.chars().collect();
+                let idx = start_col.saturating_sub(1).min(chars.len());
+                let mut end = idx;
+                while end < chars.len() && is_ident_char(chars[end]) {
+                    end += 1;
+                }
+                if end == idx {
+                    (start_col + 1).min(chars.len().saturating_add(1))
+                } else {
+                    end + 1
+                }
+            })
+            .unwrap_or(start_col + 1)
+            .max(start_col + 1);
+
+        markers.push(make_marker(severity, line_no, start_col, end_col, message));
+    }
+
+    Some(markers)
+}
+
 pub(crate) fn analyze_cpp_diagnostics(lines: &[String]) -> Vec<Value> {
     let mut markers = Vec::new();
     let symbols = parse_cpp_symbols(lines);
