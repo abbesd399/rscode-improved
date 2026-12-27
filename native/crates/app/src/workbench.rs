@@ -1569,32 +1569,31 @@ impl Workbench {
     /// layout controls, and its border. A compact one has no command center and shows the editor actions.
     /// NativeTitlebarPart.minimumHeight: DEFAULT_CUSTOM_TITLEBAR_HEIGHT with the command center, else macTitlebarSize.
     /// Smooth GPU-accelerated startup intro:
-    /// 1) Waits for the real visible window size (never aborts on 0x0 pre-show frames on Windows).
-    /// 2) App logo pops into the center of the window (128px) with a soft purple radial halo over a dark veil.
-    /// 3) Glides smoothly with cubic ease-in-out to the exact top-left title-bar icon slot (26px).
-    /// 4) Dark veil fades out to reveal the code editor, then unmounts completely with zero ongoing overhead.
+    /// 1) Uses `root_ping` instead of notifying `Workbench` directly so cached PartViews (Editor, Sidebar,
+    ///    Terminal, TitleBar, StatusBar) stay 100% frozen in GPU cache with zero per-frame re-layout.
+    /// 2) Waits 180ms behind a clean dark veil so initial D3D11/workspace hydration finishes before motion starts.
+    /// 3) Logo pops in smoothly at center (144px), holds 550ms, glides to top-left (26px) over 950ms,
+    ///    then reveals the editor and unmounts with zero ongoing overhead.
     fn startup_intro_overlay(&mut self, viewport: gpui::Size<gpui::Pixels>, inset: f32, window: &mut Window, cx: &mut Context<Self>) -> Option<Div> {
         if self.startup_intro_done {
             return None;
         }
         let vw = f32::from(viewport.width);
         let vh = f32::from(viewport.height);
-        // On Windows GPUI, initial layout frames can happen before the window has its real size;
-        // wait patiently without marking the intro done.
         if vw < 120. || vh < 120. {
             return None;
         }
 
-        const POP_MS: f32 = 550.;
-        const HOLD_END_MS: f32 = 1150.;
-        const FLIGHT_END_MS: f32 = 2150.;
-        const VEIL_FADE_START_MS: f32 = 1650.;
-        const VEIL_FADE_END_MS: f32 = 2550.;
-        const LOGO_HANDOFF_START_MS: f32 = 2150.;
-        const LOGO_HANDOFF_END_MS: f32 = 2550.;
-        const TOTAL_MS: f32 = 2600.;
+        const SETTLE_MS: f32 = 180.;
+        const POP_END_MS: f32 = 700.;
+        const HOLD_END_MS: f32 = 1250.;
+        const FLIGHT_END_MS: f32 = 2200.;
+        const VEIL_FADE_START_MS: f32 = 1750.;
+        const VEIL_FADE_END_MS: f32 = 2580.;
+        const LOGO_HANDOFF_START_MS: f32 = 2200.;
+        const LOGO_HANDOFF_END_MS: f32 = 2580.;
+        const TOTAL_MS: f32 = 2620.;
 
-        // Start the clock on the second real-sized frame so cold D3D11 window creation doesn't eat the animation.
         let elapsed = match self.startup_intro_started {
             None => {
                 self.startup_intro_started = Some(std::time::Instant::now());
@@ -1607,9 +1606,10 @@ impl Workbench {
             return None;
         }
 
-        // Request next vsync frame AND mark Workbench dirty so GPUI re-runs `render()` smoothly every frame.
+        // Redraw ONLY the root overlay via `root_ping` so no PartView re-renders during the intro.
         window.request_animation_frame();
-        part_view::redraw_after_frame(window, cx);
+        let ping = self.root_ping.clone();
+        cx.defer(move |cx| ping.update(cx, |_, cx| cx.notify()));
 
         let ease_out_cubic = |t: f32| 1. - (1. - t.clamp(0., 1.)).powi(3);
         let ease_in_out_cubic = |t: f32| {
@@ -1619,11 +1619,13 @@ impl Workbench {
 
         let start_cx = vw * 0.5;
         let start_cy = vh * 0.5;
-        let end_cx = inset + 22.; // Centered in APP_ICON_WIDTH (44px)
+        let end_cx = inset + 22.;
         let end_cy = inset + self.title_bar_height(false) * 0.5;
 
-        let (cx_pos, cy_pos, size, logo_opacity, halo_opacity) = if elapsed < POP_MS {
-            let t = ease_out_cubic(elapsed / POP_MS);
+        let (cx_pos, cy_pos, size, logo_opacity, halo_opacity) = if elapsed < SETTLE_MS {
+            (start_cx, start_cy, 68., 0., 0.)
+        } else if elapsed < POP_END_MS {
+            let t = ease_out_cubic((elapsed - SETTLE_MS) / (POP_END_MS - SETTLE_MS));
             (start_cx, start_cy, 68. + (144. - 68.) * t, t, t)
         } else if elapsed < HOLD_END_MS {
             (start_cx, start_cy, 144., 1., 1.)
@@ -1633,7 +1635,7 @@ impl Workbench {
             let cx_p = start_cx + (end_cx - start_cx) * t;
             let cy_p = start_cy + (end_cy - start_cy) * t;
             let sz = 144. + (26. - 144.) * t;
-            let halo = (1. - ease_out_cubic(raw * 1.15)).max(0.);
+            let halo = (1. - ease_out_cubic(raw * 1.2)).max(0.);
             (cx_p, cy_p, sz, 1., halo)
         } else {
             let handoff = ((elapsed - LOGO_HANDOFF_START_MS) / (LOGO_HANDOFF_END_MS - LOGO_HANDOFF_START_MS)).clamp(0., 1.);
@@ -1648,7 +1650,7 @@ impl Workbench {
         };
 
         let bg = self.shell_background(true);
-        let halo_size = (size * 0.65).max(16.);
+        let halo_size = (size * 0.62).max(16.);
 
         Some(
             div()
@@ -1681,22 +1683,13 @@ impl Workbench {
                             .h(px(halo_size))
                             .rounded_full()
                             .opacity(halo_opacity)
-                            .shadow(vec![
-                                gpui::BoxShadow {
-                                    color: gpui::rgba(0xcba6f755).into(),
-                                    offset: gpui::point(px(0.), px(0.)),
-                                    blur_radius: px(34.),
-                                    spread_radius: px(0.),
-                                    inset: false,
-                                },
-                                gpui::BoxShadow {
-                                    color: gpui::rgba(0x9b6df033).into(),
-                                    offset: gpui::point(px(0.), px(0.)),
-                                    blur_radius: px(64.),
-                                    spread_radius: px(0.),
-                                    inset: false,
-                                },
-                            ]),
+                            .shadow(vec![gpui::BoxShadow {
+                                color: gpui::rgba(0xcba6f755).into(),
+                                offset: gpui::point(px(0.), px(0.)),
+                                blur_radius: px(20.),
+                                spread_radius: px(0.),
+                                inset: false,
+                            }]),
                     )
                 })
                 .when(logo_opacity > 0.005, |layer| {
