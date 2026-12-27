@@ -2751,16 +2751,17 @@ impl Workbench {
         header_case(text, self.setting("workbench.experimental.modernUIUppercaseViewHeaders") == true, preserve_case)
     }
 
-    /// The letterpress of an empty group, `size` wide (256px, 200px in a part of several groups): the RSCode logo
-    /// in place of upstream's, in the fill and opacity of upstream's letterpress-*.svg for the theme kind.
+    /// The letterpress of an empty group: displays the custom 3:2 developer-grid artwork (`watermark_art.svg`)
+    /// scaled cleanly to `(size * 1.5) x size` with theme-adapted slate tinting.
     fn watermark(&self, size: f32) -> Div {
         let color = match self.theme.kind {
-            ThemeKind::Dark => gpui::black().opacity(0.3),
-            ThemeKind::Light => gpui::black().opacity(0.1),
-            ThemeKind::HighContrastDark => rgb(0x3c3c3c).into(),
-            ThemeKind::HighContrastLight => rgb(0xd9d9d9).into(),
+            ThemeKind::Dark => gpui::rgba(0x5d6e7aad),
+            ThemeKind::Light => gpui::rgba(0x5d6e7a73),
+            ThemeKind::HighContrastDark => gpui::rgba(0x7a8d9bc7),
+            ThemeKind::HighContrastLight => gpui::rgba(0x4a58628c),
         };
-        div().child(svg().external_path(letterpress_path()).size(px(size)).text_color(color))
+        let width = size * 1.5;
+        div().child(svg().external_path(watermark_art_path()).w(px(width)).h(px(size)).text_color(color))
     }
 
     fn status_bar(&self, window: &Window, cx: &mut Context<Self>) -> Div {
@@ -2945,10 +2946,11 @@ fn is_tahoe_or_newer() -> bool {
 
 /// gpui draws svgs from paths: the letterpress (port/AppIcon.icon's cursor in one fill, its eyes cut out, cropped to the logo) is
 /// written once to the temporary folder.
-fn letterpress_path() -> String {
+
+fn watermark_art_path() -> String {
     static PATH: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
-        let path = std::env::temp_dir().join(format!("rscode-letterpress-{}.svg", std::process::id()));
-        std::fs::write(&path, include_str!("workbench/letterpress.svg")).expect("the temporary folder is writable");
+        let path = std::env::temp_dir().join(format!("rscode-watermark-art-{}.svg", std::process::id()));
+        std::fs::write(&path, include_str!("workbench/watermark_art.svg")).expect("the temporary folder is writable");
         path.to_string_lossy().into_owned()
     });
     PATH.clone()
