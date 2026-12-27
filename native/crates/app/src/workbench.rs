@@ -355,6 +355,162 @@ const TITLE_ACTIONS: &str = "title-actions";
 const ACTIVITY_ITEM_GROUP: &str = "activity-item";
 const TITLE_BAR_TOOLBARS: [&str; 3] = [COMMAND_CENTER, update_title_bar::TOOLBAR, TITLE_ACTIONS];
 
+/// Isolated GPU-composited startup intro view: animates ONLY itself on VSync with clamped
+/// delta-time (`dt <= 24ms`) so cold-start I/O never causes frame skips or Workbench re-renders.
+struct StartupIntroView {
+    logo: Arc<gpui::Image>,
+    bg: Rgba,
+    end_cx: f32,
+    end_cy: f32,
+    last_frame: Option<std::time::Instant>,
+    elapsed_ms: f32,
+    done: bool,
+}
+
+impl Render for StartupIntroView {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if self.done {
+            return div();
+        }
+        let viewport = window.viewport_size();
+        let vw = f32::from(viewport.width);
+        let vh = f32::from(viewport.height);
+        if vw < 120. || vh < 120. {
+            return div();
+        }
+
+        const SETTLE_MS: f32 = 160.;
+        const POP_END_MS: f32 = 640.;
+        const HOLD_END_MS: f32 = 1160.;
+        const FLIGHT_END_MS: f32 = 2060.;
+        const VEIL_FADE_START_MS: f32 = 1580.;
+        const VEIL_FADE_END_MS: f32 = 2360.;
+        const LOGO_HANDOFF_START_MS: f32 = 2060.;
+        const LOGO_HANDOFF_END_MS: f32 = 2360.;
+        const TOTAL_MS: f32 = 2400.;
+
+        let now = std::time::Instant::now();
+        match self.last_frame {
+            None => {
+                self.last_frame = Some(now);
+            }
+            Some(prev) => {
+                self.last_frame = Some(now);
+                let dt = (now.saturating_duration_since(prev).as_secs_f32() * 1000.).min(24.);
+                self.elapsed_ms += dt;
+            }
+        }
+        let elapsed = self.elapsed_ms;
+        if elapsed >= TOTAL_MS {
+            self.done = true;
+            return div();
+        }
+
+        // Notify ONLY this lightweight `StartupIntroView` on the next hardware VSync frame.
+        window.request_animation_frame();
+        let weak = cx.entity().downgrade();
+        cx.defer(move |cx| {
+            if let Some(view) = weak.upgrade() {
+                view.update(cx, |_, cx| cx.notify());
+            }
+        });
+
+        let ease_out_cubic = |t: f32| 1. - (1. - t.clamp(0., 1.)).powi(3);
+        let ease_in_out_cubic = |t: f32| {
+            let t = t.clamp(0., 1.);
+            if t < 0.5 { 4. * t * t * t } else { 1. - (-2. * t + 2.).powi(3) / 2. }
+        };
+
+        let start_cx = vw * 0.5;
+        let start_cy = vh * 0.5;
+        let end_cx = self.end_cx;
+        let end_cy = self.end_cy;
+
+        let (cx_pos, cy_pos, size, logo_opacity, halo_opacity) = if elapsed < SETTLE_MS {
+            (start_cx, start_cy, 68., 0., 0.)
+        } else if elapsed < POP_END_MS {
+            let t = ease_out_cubic((elapsed - SETTLE_MS) / (POP_END_MS - SETTLE_MS));
+            (start_cx, start_cy, 68. + (144. - 68.) * t, t, t)
+        } else if elapsed < HOLD_END_MS {
+            (start_cx, start_cy, 144., 1., 1.)
+        } else if elapsed < FLIGHT_END_MS {
+            let raw = (elapsed - HOLD_END_MS) / (FLIGHT_END_MS - HOLD_END_MS);
+            let t = ease_in_out_cubic(raw);
+            let cx_p = start_cx + (end_cx - start_cx) * t;
+            let cy_p = start_cy + (end_cy - start_cy) * t;
+            let sz = 144. + (26. - 144.) * t;
+            let halo = (1. - ease_out_cubic(raw * 1.2)).max(0.);
+            (cx_p, cy_p, sz, 1., halo)
+        } else {
+            let handoff = ((elapsed - LOGO_HANDOFF_START_MS) / (LOGO_HANDOFF_END_MS - LOGO_HANDOFF_START_MS)).clamp(0., 1.);
+            (end_cx, end_cy, 26., 1. - ease_out_cubic(handoff), 0.)
+        };
+
+        let veil_opacity = if elapsed < VEIL_FADE_START_MS {
+            1.
+        } else {
+            let t = (elapsed - VEIL_FADE_START_MS) / (VEIL_FADE_END_MS - VEIL_FADE_START_MS);
+            (1. - ease_out_cubic(t)).max(0.)
+        };
+
+        let halo_size = (size * 0.62).max(16.);
+
+        div()
+            .absolute()
+            .left(px(0.))
+            .top(px(0.))
+            .w(viewport.width)
+            .h(viewport.height)
+            .overflow_hidden()
+            .when(veil_opacity > 0.005, |layer| {
+                layer.child(
+                    div()
+                        .absolute()
+                        .left(px(0.))
+                        .top(px(0.))
+                        .w(viewport.width)
+                        .h(viewport.height)
+                        .bg(self.bg)
+                        .opacity(veil_opacity),
+                )
+            })
+            .when(halo_opacity > 0.01, |layer| {
+                layer.child(
+                    div()
+                        .absolute()
+                        .left(px(cx_pos - halo_size * 0.5))
+                        .top(px(cy_pos - halo_size * 0.5))
+                        .w(px(halo_size))
+                        .h(px(halo_size))
+                        .rounded_full()
+                        .opacity(halo_opacity)
+                        .shadow(vec![gpui::BoxShadow {
+                            color: gpui::rgba(0xcba6f755).into(),
+                            offset: gpui::point(px(0.), px(0.)),
+                            blur_radius: px(20.),
+                            spread_radius: px(0.),
+                            inset: false,
+                        }]),
+                )
+            })
+            .when(logo_opacity > 0.005, |layer| {
+                layer.child(
+                    div()
+                        .absolute()
+                        .left(px(cx_pos - size * 0.5))
+                        .top(px(cy_pos - size * 0.5))
+                        .w(px(size))
+                        .h(px(size))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .opacity(logo_opacity)
+                        .child(gpui::img(self.logo.clone()).size(px(size))),
+                )
+            })
+    }
+}
+
 pub struct Workbench {
     pub theme: Theme,
     /// The contributed color themes the theme picker offers.
@@ -608,8 +764,7 @@ pub struct Workbench {
     manage_hover_serial: usize,
     pub(super) run_btn_hovered: bool,
     pub(super) cpp_diagnostics_versions: std::collections::HashMap<String, u32>,
-    startup_intro_started: Option<std::time::Instant>,
-    startup_intro_done: bool,
+    startup_intro_view: Option<Entity<StartupIntroView>>,
     /// Each view container title's `...`, the anchor of its menu.
     container_more_bounds: Rc<std::cell::RefCell<HashMap<&'static str, gpui::Bounds<gpui::Pixels>>>>,
     /// The container whose `...` opened the menu, with that menu's `context_menus_shown`.
@@ -817,7 +972,7 @@ impl Render for Workbench {
         self.with_group(main_group, |workbench| workbench.sync_window_title(window));
         // The labels drawn above asked for the decorations they lack.
         self.send_decoration_requests(window.current_view(), cx);
-        let startup_intro = self.startup_intro_overlay(viewport, inset, window, cx);
+        let startup_intro = self.startup_intro_element(viewport, inset, cx);
         div()
             .relative()
             .size_full()
@@ -1067,8 +1222,7 @@ impl Workbench {
             manage_hover_serial: 0,
             run_btn_hovered: false,
             cpp_diagnostics_versions: std::collections::HashMap::new(),
-            startup_intro_started: None,
-            startup_intro_done: cfg!(test),
+            startup_intro_view: None,
             container_more_bounds: Rc::default(),
             container_more_menu: None,
             context_menus_shown: 0,
@@ -1568,14 +1722,11 @@ impl Workbench {
     /// The window's title bar; an editor window's has its compact mode and always on top toggles in place of the
     /// layout controls, and its border. A compact one has no command center and shows the editor actions.
     /// NativeTitlebarPart.minimumHeight: DEFAULT_CUSTOM_TITLEBAR_HEIGHT with the command center, else macTitlebarSize.
-    /// Smooth GPU-accelerated startup intro:
-    /// 1) Uses `root_ping` instead of notifying `Workbench` directly so cached PartViews (Editor, Sidebar,
-    ///    Terminal, TitleBar, StatusBar) stay 100% frozen in GPU cache with zero per-frame re-layout.
-    /// 2) Waits 180ms behind a clean dark veil so initial D3D11/workspace hydration finishes before motion starts.
-    /// 3) Logo pops in smoothly at center (144px), holds 550ms, glides to top-left (26px) over 950ms,
-    ///    then reveals the editor and unmounts with zero ongoing overhead.
-    fn startup_intro_overlay(&mut self, viewport: gpui::Size<gpui::Pixels>, inset: f32, window: &mut Window, cx: &mut Context<Self>) -> Option<Div> {
-        if self.startup_intro_done {
+    /// Returns the isolated `StartupIntroView` overlay during app launch.
+    /// Because `StartupIntroView` is its own GPUI `Entity`, its animation frames NEVER trigger
+    /// `Workbench::render()` or any `PartView` re-renders, eliminating startup stutter completely.
+    fn startup_intro_element(&mut self, viewport: gpui::Size<gpui::Pixels>, inset: f32, cx: &mut Context<Self>) -> Option<Div> {
+        if cfg!(test) {
             return None;
         }
         let vw = f32::from(viewport.width);
@@ -1583,75 +1734,25 @@ impl Workbench {
         if vw < 120. || vh < 120. {
             return None;
         }
-
-        const SETTLE_MS: f32 = 180.;
-        const POP_END_MS: f32 = 700.;
-        const HOLD_END_MS: f32 = 1250.;
-        const FLIGHT_END_MS: f32 = 2200.;
-        const VEIL_FADE_START_MS: f32 = 1750.;
-        const VEIL_FADE_END_MS: f32 = 2580.;
-        const LOGO_HANDOFF_START_MS: f32 = 2200.;
-        const LOGO_HANDOFF_END_MS: f32 = 2580.;
-        const TOTAL_MS: f32 = 2620.;
-
-        let elapsed = match self.startup_intro_started {
-            None => {
-                self.startup_intro_started = Some(std::time::Instant::now());
-                0.
-            }
-            Some(started) => started.elapsed().as_secs_f32() * 1000.,
-        };
-        if elapsed >= TOTAL_MS {
-            self.startup_intro_done = true;
+        if self.startup_intro_view.is_none() {
+            let logo = self.app_logo.clone();
+            let bg = self.shell_background(true);
+            let end_cx = inset + 22.;
+            let end_cy = inset + self.title_bar_height(false) * 0.5;
+            self.startup_intro_view = Some(cx.new(|_| StartupIntroView {
+                logo,
+                bg,
+                end_cx,
+                end_cy,
+                last_frame: None,
+                elapsed_ms: 0.,
+                done: false,
+            }));
+        }
+        let intro = self.startup_intro_view.as_ref()?;
+        if intro.read(cx).done {
             return None;
         }
-
-        // Redraw ONLY the root overlay via `root_ping` so no PartView re-renders during the intro.
-        window.request_animation_frame();
-        let ping = self.root_ping.clone();
-        cx.defer(move |cx| ping.update(cx, |_, cx| cx.notify()));
-
-        let ease_out_cubic = |t: f32| 1. - (1. - t.clamp(0., 1.)).powi(3);
-        let ease_in_out_cubic = |t: f32| {
-            let t = t.clamp(0., 1.);
-            if t < 0.5 { 4. * t * t * t } else { 1. - (-2. * t + 2.).powi(3) / 2. }
-        };
-
-        let start_cx = vw * 0.5;
-        let start_cy = vh * 0.5;
-        let end_cx = inset + 22.;
-        let end_cy = inset + self.title_bar_height(false) * 0.5;
-
-        let (cx_pos, cy_pos, size, logo_opacity, halo_opacity) = if elapsed < SETTLE_MS {
-            (start_cx, start_cy, 68., 0., 0.)
-        } else if elapsed < POP_END_MS {
-            let t = ease_out_cubic((elapsed - SETTLE_MS) / (POP_END_MS - SETTLE_MS));
-            (start_cx, start_cy, 68. + (144. - 68.) * t, t, t)
-        } else if elapsed < HOLD_END_MS {
-            (start_cx, start_cy, 144., 1., 1.)
-        } else if elapsed < FLIGHT_END_MS {
-            let raw = (elapsed - HOLD_END_MS) / (FLIGHT_END_MS - HOLD_END_MS);
-            let t = ease_in_out_cubic(raw);
-            let cx_p = start_cx + (end_cx - start_cx) * t;
-            let cy_p = start_cy + (end_cy - start_cy) * t;
-            let sz = 144. + (26. - 144.) * t;
-            let halo = (1. - ease_out_cubic(raw * 1.2)).max(0.);
-            (cx_p, cy_p, sz, 1., halo)
-        } else {
-            let handoff = ((elapsed - LOGO_HANDOFF_START_MS) / (LOGO_HANDOFF_END_MS - LOGO_HANDOFF_START_MS)).clamp(0., 1.);
-            (end_cx, end_cy, 26., 1. - ease_out_cubic(handoff), 0.)
-        };
-
-        let veil_opacity = if elapsed < VEIL_FADE_START_MS {
-            1.
-        } else {
-            let t = (elapsed - VEIL_FADE_START_MS) / (VEIL_FADE_END_MS - VEIL_FADE_START_MS);
-            (1. - ease_out_cubic(t)).max(0.)
-        };
-
-        let bg = self.shell_background(true);
-        let halo_size = (size * 0.62).max(16.);
-
         Some(
             div()
                 .absolute()
@@ -1660,53 +1761,7 @@ impl Workbench {
                 .w(viewport.width)
                 .h(viewport.height)
                 .overflow_hidden()
-                .child(transition::next_frame())
-                .when(veil_opacity > 0.005, |layer| {
-                    layer.child(
-                        div()
-                            .absolute()
-                            .left(px(0.))
-                            .top(px(0.))
-                            .w(viewport.width)
-                            .h(viewport.height)
-                            .bg(bg)
-                            .opacity(veil_opacity),
-                    )
-                })
-                .when(halo_opacity > 0.01, |layer| {
-                    layer.child(
-                        div()
-                            .absolute()
-                            .left(px(cx_pos - halo_size * 0.5))
-                            .top(px(cy_pos - halo_size * 0.5))
-                            .w(px(halo_size))
-                            .h(px(halo_size))
-                            .rounded_full()
-                            .opacity(halo_opacity)
-                            .shadow(vec![gpui::BoxShadow {
-                                color: gpui::rgba(0xcba6f755).into(),
-                                offset: gpui::point(px(0.), px(0.)),
-                                blur_radius: px(20.),
-                                spread_radius: px(0.),
-                                inset: false,
-                            }]),
-                    )
-                })
-                .when(logo_opacity > 0.005, |layer| {
-                    layer.child(
-                        div()
-                            .absolute()
-                            .left(px(cx_pos - size * 0.5))
-                            .top(px(cy_pos - size * 0.5))
-                            .w(px(size))
-                            .h(px(size))
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .opacity(logo_opacity)
-                            .child(gpui::img(self.app_logo.clone()).size(px(size))),
-                    )
-                }),
+                .child(intro.clone()),
         )
     }
 
