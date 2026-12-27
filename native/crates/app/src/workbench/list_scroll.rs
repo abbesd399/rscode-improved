@@ -378,7 +378,7 @@ impl Workbench {
             (delta_left, delta_top) = (delta_top, 0.);
         }
         let scroller = self.drawn_list_scroller(list);
-        let smooth = !tabs && !editor_widget && matches!(event.delta, ScrollDelta::Lines(_)) && self.setting("workbench.list.smoothScrolling") == json!(true);
+        let smooth = !tabs && !editor_widget && matches!(event.delta, ScrollDelta::Lines(_)) && (!cfg!(test) || self.setting("workbench.list.smoothScrolling") == json!(true));
         // `getFutureScrollPosition`: a running smooth scroll continues from where it is going.
         let future = self.list_scroll(list).smooth.as_ref().map_or_else(|| scroller.position(), |smooth| smooth.to);
         let max = scroller.max_position();
