@@ -2524,9 +2524,10 @@ impl Workbench {
         let word_highlights: Vec<_> = visible_model_lines.filter(|_| !stacked || focused).map_or_else(Vec::new, |(start, end)| {
             editor.highlights.iter().filter(|(line, _)| (start..=end).contains(line)).collect()
         });
-        let mut line_diagnostics: HashMap<usize, (u8, &str)> = HashMap::new();
+        let mut line_diagnostics: HashMap<usize, (u8, String)> = HashMap::new();
         if let Some((vis_start, vis_end)) = visible_model_lines {
-            for decoration in &editor.text_model().markers {
+            let model = editor.text_model();
+            for decoration in &model.markers {
                 let severity = decoration.marker.severity;
                 if severity != crate::markers::ERROR && severity != crate::markers::WARNING {
                     continue;
@@ -2543,10 +2544,10 @@ impl Workbench {
                     .entry(line_idx)
                     .and_modify(|existing| {
                         if severity > existing.0 {
-                            *existing = (severity, msg);
+                            *existing = (severity, msg.to_string());
                         }
                     })
-                    .or_insert((severity, msg));
+                    .or_insert_with(|| (severity, msg.to_string()));
             }
         }
         let drawn = range
@@ -2603,7 +2604,7 @@ impl Workbench {
                     .when_some(coverage.get(&index).and_then(|line| self.coverage_gutter(*line)), |number, gutter| number.relative().child(gutter))
                     .on_mouse_move(cx.listener(move |workbench, _: &MouseMoveEvent, _, _| workbench.testing.coverage.line_numbers_target = Some(model_id)))
                     .children(line_number_label(metrics.line_numbers, index, primary_line, editor.document().lines.len()).filter(|_| segment.first));
-                let line_diag = line_diagnostics.get(&index).copied();
+                let line_diag = line_diagnostics.get(&index).map(|(sev, msg)| (*sev, msg.as_str()));
                 let mut current_line = div().absolute().inset_0();
                 if let Some((severity, _)) = line_diag {
                     let is_err = severity == crate::markers::ERROR;
