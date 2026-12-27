@@ -13,7 +13,7 @@ pub struct SmoothScroll {
 }
 
 /// viewLayout.ts `SMOOTH_SCROLLING_TIME`.
-pub const SMOOTH_SCROLLING_TIME: Duration = Duration::from_millis(125);
+pub const SMOOTH_SCROLLING_TIME: Duration = Duration::from_millis(165);
 
 impl SmoothScroll {
     /// `SmoothScrollingOperation.start`, also its `combine` from the current position: (top, left) pairs, 10ms
