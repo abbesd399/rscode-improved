@@ -379,15 +379,15 @@ impl Render for StartupIntroView {
             return div();
         }
 
-        const SETTLE_MS: f32 = 160.;
-        const POP_END_MS: f32 = 640.;
-        const HOLD_END_MS: f32 = 1160.;
-        const FLIGHT_END_MS: f32 = 2060.;
-        const VEIL_FADE_START_MS: f32 = 1580.;
-        const VEIL_FADE_END_MS: f32 = 2360.;
-        const LOGO_HANDOFF_START_MS: f32 = 2060.;
-        const LOGO_HANDOFF_END_MS: f32 = 2360.;
-        const TOTAL_MS: f32 = 2400.;
+        const SETTLE_MS: f32 = 280.;
+        const POP_END_MS: f32 = 760.;
+        const HOLD_END_MS: f32 = 1280.;
+        const FLIGHT_END_MS: f32 = 2180.;
+        const VEIL_FADE_START_MS: f32 = 1700.;
+        const VEIL_FADE_END_MS: f32 = 2480.;
+        const LOGO_HANDOFF_START_MS: f32 = 2180.;
+        const LOGO_HANDOFF_END_MS: f32 = 2480.;
+        const TOTAL_MS: f32 = 2520.;
 
         let now = std::time::Instant::now();
         match self.last_frame {
@@ -427,7 +427,7 @@ impl Render for StartupIntroView {
         let end_cy = self.end_cy;
 
         let (cx_pos, cy_pos, size, logo_opacity, halo_opacity) = if elapsed < SETTLE_MS {
-            (start_cx, start_cy, 68., 0., 0.)
+            (start_cx, start_cy, 68., 0.002, 0.)
         } else if elapsed < POP_END_MS {
             let t = ease_out_cubic((elapsed - SETTLE_MS) / (POP_END_MS - SETTLE_MS));
             (start_cx, start_cy, 68. + (144. - 68.) * t, t, t)
@@ -493,7 +493,7 @@ impl Render for StartupIntroView {
                         }]),
                 )
             })
-            .when(logo_opacity > 0.005, |layer| {
+            .when(logo_opacity > 0.001, |layer| {
                 layer.child(
                     div()
                         .absolute()
