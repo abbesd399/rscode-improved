@@ -1028,8 +1028,18 @@ impl Workbench {
                 // editorgroupview.css: .watermark-container is min(320px, 100% - 48px) wide, the letterpress 24px
                 // above the shortcuts, which a group 478px tall or less hides with their gap.
                 let toolbar = self.empty_group_toolbar(group, cx);
-                let shortcuts = (self.editor_groups.part_bounds.get().size.height > 478.).then(|| self.watermark_shortcuts(group, window, cx).unwrap_or_else(div));
-                let container = div().w_full().max_w(px(420.)).flex().flex_col().items_center().gap(px(24.)).child(self.watermark(256.)).children(shortcuts);
+                let part_size = self.editor_groups.part_bounds.get().size;
+                let shortcuts = (part_size.height > 478.).then(|| self.watermark_shortcuts(group, window, cx).unwrap_or_else(div));
+                let art_height = if part_size.width > 1. && part_size.height > 1. {
+                    let max_w = (part_size.width - 48.).max(240.) * 0.80;
+                    let reserved_h = if shortcuts.is_some() { 116. } else { 32. };
+                    let max_h = (part_size.height - reserved_h).max(180.) * 0.88;
+                    max_h.min(max_w / 1.5).clamp(220., 680.)
+                } else {
+                    500.
+                };
+                let shortcuts = shortcuts.map(|s| div().w_full().max_w(px(320.)).child(s));
+                let container = div().w_full().flex().flex_col().items_center().gap(px(18.)).child(self.watermark(art_height)).children(shortcuts);
                 let watermark = div().absolute().left_0().right_0().h_full().top(px(if toolbar.is_some() { 35. } else { 0. })).px(px(24.)).flex().flex_col().items_center().justify_center().child(container);
                 let empty = div()
                     .flex_1()
@@ -1117,7 +1127,7 @@ impl Workbench {
                     .flex_col()
                     .items_center()
                     .justify_center()
-                    .child(self.watermark(200.))
+                    .child(self.watermark(320.))
                     .children(self.empty_group_toolbar(group, cx))
                     .on_mouse_down(MouseButton::Right, cx.listener(move |workbench, event: &MouseDownEvent, window, cx| workbench.show_empty_group_context_menu(group, event.position, window, cx)))
             }
