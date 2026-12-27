@@ -331,7 +331,7 @@ use config::service::Settings;
 use config::workspace::Workspace;
 use storage::Storage;
 
-use gpui::{ClickEvent, Context, Div, DragMoveEvent, ExternalPaths, FocusHandle, FontFeatures, FontWeight, MouseButton, MouseDownEvent, MouseUpEvent, Rgba, Stateful, Task, Window, canvas, div, point, prelude::*, px, rgb, svg, transparent_black};
+use gpui::{ClickEvent, Context, Div, DragMoveEvent, ExternalPaths, FocusHandle, FontFeatures, FontWeight, MouseButton, MouseDownEvent, MouseUpEvent, Rgba, Stateful, Task, Window, canvas, div, point, prelude::*, px, svg, transparent_black};
 use serde_json::Value;
 
 use crate::commands::Commands;
@@ -2946,6 +2946,15 @@ fn is_tahoe_or_newer() -> bool {
 
 /// gpui draws svgs from paths: the letterpress (port/AppIcon.icon's cursor in one fill, its eyes cut out, cropped to the logo) is
 /// written once to the temporary folder.
+
+fn letterpress_path() -> String {
+    static PATH: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
+        let path = std::env::temp_dir().join(format!("rscode-letterpress-{}.svg", std::process::id()));
+        std::fs::write(&path, include_str!("workbench/letterpress.svg")).expect("the temporary folder is writable");
+        path.to_string_lossy().into_owned()
+    });
+    PATH.clone()
+}
 
 fn watermark_art_path() -> String {
     static PATH: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
