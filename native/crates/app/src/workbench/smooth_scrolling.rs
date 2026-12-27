@@ -1,7 +1,8 @@
-//! `editor.smoothScrolling` (scrollable.ts `setScrollPositionSmooth`, viewLayout.ts `SMOOTH_SCROLLING_TIME`): a
-//! cursor reveal or a mouse wheel notch moves the scroll position over 125 ms. A reveal during the animation is
-//! computed against its target (`getFutureViewport`); a scroll set at once (a scrollbar drag, a trackpad) ends it.
+//! `editor.smoothScrolling` (scrollable.ts `setScrollPositionSmooth`, viewLayout.ts `SMOOTH_SCROLLING_TIME`):
+//! Driven directly by GPUI hardware VSync (`window.request_animation_frame()` in `editor_view.rs`) so fast
+//! mouse-wheel scrolling never suffers Windows 15.6ms timer jitter or task-cancellation starvation.
 
+#[cfg(test)]
 use std::time::Duration;
 
 use gpui::{Context, Task};
@@ -11,7 +12,8 @@ use crate::editor::smooth_scroll::SmoothScroll;
 use crate::editor::{OpenEditor, Scroll, Viewport};
 use crate::workbench::editor_options::SMOOTH_SCROLLING;
 
-/// One animation frame at 120 Hz.
+/// One animation frame at 120 Hz (used in headless unit tests where no GPU VSync loop runs).
+#[cfg(test)]
 const FRAME: Duration = Duration::from_millis(8);
 
 pub(super) struct SmoothScrolling {
@@ -21,7 +23,7 @@ pub(super) struct SmoothScrolling {
     animation: SmoothScroll,
     /// The position the last frame set; another one means a scroll set at once took over.
     applied: Scroll,
-    _frames: Task<()>,
+    _frames: Option<Task<()>>,
 }
 
 impl Workbench {
@@ -49,14 +51,36 @@ impl Workbench {
             return false;
         }
         let model_id = editor.model_id;
-        let animation = SmoothScroll::start((current.top, current.left), (target.top, target.left), (viewport.height, viewport.width), cx.background_executor().now());
-        let frames = cx.spawn(async move |workbench, cx| {
+        let now = cx.background_executor().now();
+        let animation = SmoothScroll::start((current.top, current.left), (target.top, target.left), (viewport.height, viewport.width), now);
+
+        #[cfg(test)]
+        let frames = Some(cx.spawn(async move |workbench, cx| {
             loop {
                 cx.background_executor().timer(FRAME).await;
                 let Ok(true) = workbench.update(cx, |workbench, cx| workbench.smooth_scroll_frame(cx)) else { break };
             }
-        });
-        self.smooth_scrolling = Some(SmoothScrolling { group: self.editors.id, model_id, animation, applied: current, _frames: frames });
+        }));
+        #[cfg(not(test))]
+        let frames = None;
+
+        // Immediately advance the initial 10ms lookahead step and kick off the next hardware VSync frame
+        // so rapid consecutive wheel notches produce fluid motion on every single display refresh.
+        let mut applied = current;
+        if !cfg!(test) {
+            let (top, left, done) = animation.tick(now);
+            editor.set_scroll(top, left, viewport);
+            applied = editor.scroll;
+            if done {
+                self.editor_scrolled(cx);
+                return false;
+            }
+        }
+
+        self.smooth_scrolling = Some(SmoothScrolling { group: self.editors.id, model_id, animation, applied, _frames: frames });
+        if !cfg!(test) {
+            self.editor_scrolled_frame(cx);
+        }
         false
     }
 
@@ -68,7 +92,7 @@ impl Workbench {
     }
 
     /// Moves the editor to the animation's position now; false once it is done or another scroll took over.
-    fn smooth_scroll_frame(&mut self, cx: &mut Context<Self>) -> bool {
+    pub(super) fn smooth_scroll_frame(&mut self, cx: &mut Context<Self>) -> bool {
         let Some(&SmoothScrolling { group, model_id, .. }) = self.smooth_scrolling.as_ref() else { return false };
         if !self.editors.group_ids_mru().contains(&group) {
             self.smooth_scrolling = None;
