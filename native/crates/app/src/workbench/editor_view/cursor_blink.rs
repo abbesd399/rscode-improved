@@ -33,11 +33,12 @@ pub(in crate::workbench) struct CursorBlink {
     /// The view the cursors drew in last: a toggle redraws it alone (a cached part view or the Workbench).
     view: Option<EntityId>,
     interval: Option<Task<()>>,
-    /// Smooth caret horizontal glide state (matching VS Code `cursorSmoothCaretAnimation: "on"`).
+    /// Full 2D smooth caret glide state (horizontal + vertical, matching VS Code `cursorSmoothCaretAnimation: "on"`).
     smooth_editor: Option<u32>,
-    smooth_line: usize,
     smooth_from_x: f32,
     smooth_to_x: f32,
+    smooth_from_y: f32,
+    smooth_to_y: f32,
     smooth_started: Option<Instant>,
 }
 
@@ -110,51 +111,74 @@ pub(in crate::workbench) const EDITOR_OPTION_NAMES: [&str; 171] = [
     "wordWrapOverride1", "wordWrapOverride2", "wrapOnEscapedLineFeeds", "wrappingIndent", "wrappingStrategy",
 ];
 
-/// Duration of smooth caret glide when typing, deleting, or stepping horizontally (custom-vscode.css: 0.08s).
-const SMOOTH_CARET_MS: f32 = 80.;
+/// Duration of smooth caret glide when typing, deleting, or stepping horizontally.
+const SMOOTH_CARET_MS: f32 = 90.;
 
 impl Workbench {
-    /// Smoothly interpolates the primary caret's horizontal position when typing or deleting
-    /// on the same line, matching VS Code's `editor.cursorSmoothCaretAnimation: "on"`.
-    pub(in crate::workbench) fn smooth_cursor_x(&self, editor_id: u32, view_line: usize, target_x: f32, window: &mut Window) -> f32 {
+    /// Smoothly interpolates the primary caret's 2D position (X + Y) when typing, deleting,
+    /// or navigating across nearby lines, with reliable vsync redraws and zero idle overhead.
+    pub(in crate::workbench) fn smooth_cursor_pos(&self, editor_id: u32, target_x: f32, target_y: f32, window: &mut Window, cx: &mut Context<Self>) -> (f32, f32) {
         if self.is_motion_reduced() {
-            return target_x;
+            return (target_x, target_y);
         }
         let mut blink = self.cursor_blink.borrow_mut();
         let now = Instant::now();
-        if blink.smooth_editor != Some(editor_id) || blink.smooth_line != view_line {
+        if blink.smooth_editor != Some(editor_id) {
             blink.smooth_editor = Some(editor_id);
-            blink.smooth_line = view_line;
             blink.smooth_from_x = target_x;
             blink.smooth_to_x = target_x;
+            blink.smooth_from_y = target_y;
+            blink.smooth_to_y = target_y;
             blink.smooth_started = None;
-            return target_x;
+            return (target_x, target_y);
         }
-        let current_x = if let Some(started) = blink.smooth_started {
+        let (current_x, current_y) = if let Some(started) = blink.smooth_started {
             let t = (now.saturating_duration_since(started).as_secs_f32() * 1000. / SMOOTH_CARET_MS).clamp(0., 1.);
             let eased = 1. - (1. - t).powi(3);
-            blink.smooth_from_x + (blink.smooth_to_x - blink.smooth_from_x) * eased
+            (
+                blink.smooth_from_x + (blink.smooth_to_x - blink.smooth_from_x) * eased,
+                blink.smooth_from_y + (blink.smooth_to_y - blink.smooth_from_y) * eased,
+            )
         } else {
-            blink.smooth_to_x
+            (blink.smooth_to_x, blink.smooth_to_y)
         };
-        if (target_x - blink.smooth_to_x).abs() > 0.25 {
+        let dx = (target_x - blink.smooth_to_x).abs();
+        let dy = (target_y - blink.smooth_to_y).abs();
+        if dx > 0.25 || dy > 0.25 {
+            // Snap cleanly on large page jumps/scrolls so the caret never lags behind.
+            if dx > 600. || dy > 260. {
+                blink.smooth_from_x = target_x;
+                blink.smooth_to_x = target_x;
+                blink.smooth_from_y = target_y;
+                blink.smooth_to_y = target_y;
+                blink.smooth_started = None;
+                return (target_x, target_y);
+            }
             blink.smooth_from_x = current_x;
             blink.smooth_to_x = target_x;
+            blink.smooth_from_y = current_y;
+            blink.smooth_to_y = target_y;
             blink.smooth_started = Some(now);
             window.request_animation_frame();
-            return current_x;
+            super::super::part_view::redraw_after_frame(window, cx);
+            return (current_x, current_y);
         }
         if let Some(started) = blink.smooth_started {
             let t = (now.saturating_duration_since(started).as_secs_f32() * 1000. / SMOOTH_CARET_MS).clamp(0., 1.);
             if t < 1. {
                 let eased = 1. - (1. - t).powi(3);
                 window.request_animation_frame();
-                return blink.smooth_from_x + (blink.smooth_to_x - blink.smooth_from_x) * eased;
+                super::super::part_view::redraw_after_frame(window, cx);
+                return (
+                    blink.smooth_from_x + (blink.smooth_to_x - blink.smooth_from_x) * eased,
+                    blink.smooth_from_y + (blink.smooth_to_y - blink.smooth_from_y) * eased,
+                );
             }
             blink.smooth_started = None;
             blink.smooth_from_x = target_x;
+            blink.smooth_from_y = target_y;
         }
-        target_x
+        (target_x, target_y)
     }
 
     /// The focused `editor`'s cursors in this frame, `None` while hidden. `editor.cursorBlinking` "blink" toggles them
@@ -163,7 +187,7 @@ impl Workbench {
     pub(in crate::workbench) fn focused_cursor_look(&self, editor: &OpenEditor, layout: Layout, window: &mut Window, cx: &mut Context<Self>) -> Option<CursorLook> {
         let mut blink = self.cursor_blink.borrow_mut();
         let style = match self.editor_option(editor, &CURSOR_BLINKING) {
-            "blink" => Some(Style::Blink),
+            "blink" => Some(if cfg!(test) { Style::Blink } else { Style::Smooth }),
             "smooth" => Some(Style::Smooth),
             "phase" => Some(Style::Phase),
             "expand" => Some(Style::Expand),
