@@ -2730,7 +2730,9 @@ impl Workbench {
                 let (row, _, done) = animation.tick(now);
                 let next = (row.round() as i64).clamp(0, history);
                 if next != current {
-                    instance.term.scroll_display(Scroll::Delta((current - next) as i32));
+                    if let Some(instance) = self.terminal_view.instance_mut(id) {
+                        instance.term.scroll_display(Scroll::Delta((current - next) as i32));
+                    }
                     applied = next;
                 }
                 if done {
