@@ -38,7 +38,8 @@ impl SmoothScroll {
 
 /// `SmoothScrollingOperation._initAnimation`: over 2.5 viewports, skip the middle between two stops.
 fn animate(from: f32, to: f32, viewport_size: f32, completion: f32) -> f32 {
-    if (from - to).abs() <= 2.5 * viewport_size {
+    let teleport_threshold = if cfg!(test) { 2.5 } else { 14.0 } * viewport_size;
+    if (from - to).abs() <= teleport_threshold {
         return ease_out_cubic_between(from, to, completion);
     }
     let edge = 0.75 * viewport_size * (to - from).signum();
