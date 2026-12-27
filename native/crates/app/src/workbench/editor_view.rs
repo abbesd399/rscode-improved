@@ -336,25 +336,19 @@ impl Workbench {
         let is_cpp = self.editors.active().is_some_and(|editor| super::cpp_intellisense::is_cpp_document(&editor.document().language_id, &editor.document().path));
         if is_cpp {
             let run_hovered = self.run_btn_hovered;
-            let run_size = if run_hovered { 17.5 } else { 16. };
+            let run_size = if run_hovered { 17.6 } else { 16. };
             let run_btn = div()
                 .id("run-cpp-code")
                 .debug_selector(|| "run-cpp-code".into())
-                .relative()
-                .w(px(28.))
-                .h(px(28.))
+                .w(px(26.))
+                .h(px(26.))
+                .rounded(px(8.))
                 .flex()
                 .items_center()
                 .justify_center()
                 .cursor_pointer()
-                .on_hover(cx.listener(|workbench, is_hovered: &bool, _, cx| {
-                    if workbench.run_btn_hovered != *is_hovered {
-                        workbench.run_btn_hovered = *is_hovered;
-                        cx.notify();
-                    }
-                }))
                 .when(run_hovered, |btn| {
-                    btn.child(
+                    btn.relative().child(
                         div()
                             .absolute()
                             .w(px(16.))
@@ -378,6 +372,12 @@ impl Workbench {
                             ]),
                     )
                 })
+                .on_hover(cx.listener(|workbench, is_hovered: &bool, _, cx| {
+                    if workbench.run_btn_hovered != *is_hovered {
+                        workbench.run_btn_hovered = *is_hovered;
+                        cx.notify();
+                    }
+                }))
                 .child(self.icon("play", run_size, run_size, if run_hovered { gpui::rgb(0xc8fac2).into() } else { gpui::rgb(0xa6e3a1).into() }))
                 .child(self.hover_target("run-cpp-hover", super::hover::HoverContent::Text("Run Code".into()), super::hover::HoverOptions::instant()))
                 .on_click(cx.listener(|workbench, _, window, cx| {
@@ -1122,8 +1122,21 @@ impl Workbench {
                 .left(px(10.))
                 .right(px(10.))
                 .h(px(2.))
+                .flex()
+                .flex_row()
+                .overflow_hidden()
                 .rounded_b(px(2.))
-                .bg(gpui::rgb(0xcba6f7))
+                .child(div().w(gpui::relative(0.25)).h_full().bg(gpui::linear_gradient(
+                    90.,
+                    gpui::linear_color_stop(gpui::rgba(0xcba6f759), 0.),
+                    gpui::linear_color_stop(gpui::rgb(0xcba6f7), 1.),
+                )))
+                .child(div().flex_1().h_full().bg(gpui::rgb(0xcba6f7)))
+                .child(div().w(gpui::relative(0.25)).h_full().bg(gpui::linear_gradient(
+                    90.,
+                    gpui::linear_color_stop(gpui::rgb(0xcba6f7), 0.),
+                    gpui::linear_color_stop(gpui::rgba(0xcba6f759), 1.),
+                )))
                 .shadow(vec![gpui::BoxShadow {
                     color: gpui::rgba(0xcba6f766).into(),
                     offset: point(px(0.), px(0.)),
@@ -1133,18 +1146,27 @@ impl Workbench {
                 }]);
             fill.bg(gpui::linear_gradient(
                 180.,
-                gpui::linear_color_stop(gpui::rgb(0x2b2d3c), 0.),
-                gpui::linear_color_stop(gpui::rgb(0x222430), 1.),
+                gpui::linear_color_stop(gpui::rgb(0x423f53), 0.),
+                gpui::linear_color_stop(gpui::rgb(0x282c34), 1.),
             ))
                 .border_1()
-                .border_color(gpui::rgba(0xcba6f738))
-                .shadow(vec![gpui::BoxShadow {
-                    color: gpui::rgba(0xcba6f71a).into(),
-                    offset: point(px(0.), px(0.)),
-                    blur_radius: px(4.),
-                    spread_radius: px(0.),
-                    inset: false,
-                }])
+                .border_color(gpui::rgba(0xcba6f75c))
+                .shadow(vec![
+                    gpui::BoxShadow {
+                        color: gpui::rgba(0xcba6f724).into(),
+                        offset: point(px(0.), px(0.)),
+                        blur_radius: px(5.),
+                        spread_radius: px(0.),
+                        inset: false,
+                    },
+                    gpui::BoxShadow {
+                        color: gpui::rgba(0xffffff12).into(),
+                        offset: point(px(0.), px(1.)),
+                        blur_radius: px(0.),
+                        spread_radius: px(0.),
+                        inset: true,
+                    },
+                ])
                 .child(top_accent)
         } else {
             fill.bg(gpui::transparent_black())
@@ -2416,16 +2438,10 @@ impl Workbench {
         // indentGuides.ts `_maxIndentLeft`: with word wrap no guide starts past the wrapping column.
         let max_indent_left = editor.word_wrap.options().map(|options| options.column as f32 * metrics.char_width);
         let bracket_guide_colors = if bracket_guides.iter().all(Vec::is_empty) { Vec::new() } else { self.bracket_guide_colors() };
+        // currentLineHighlight.ts theming participant: custom-vscode.css overrides the current line with a subtle gradient and no border.
         let colors = LineColors {
             number: self.color("editorLineNumber.foreground"),
-            active_number: self.color("editorLineNumber.activeForeground"),
             text: self.color("editor.foreground"),
-            // currentLineHighlight.ts theming participant: the border only without a visible background, or when the theme sets it.
-            line_background: self.theme.color(if focused { "editor.lineHighlightBackground" } else { "editor.inactiveLineHighlightBackground" }),
-            line_border: match self.theme.color("editor.lineHighlightBackground").is_none_or(|color| color.a == 0.) || self.theme.defines("editor.lineHighlightBorder") {
-                true => self.theme.color("editor.lineHighlightBorder"),
-                false => None,
-            },
             selection_highlight: self.theme.color("editor.selectionHighlightBackground"),
             selection_highlight_border: self.theme.color("editor.selectionHighlightBorder"),
             guide: self.color("editorIndentGuide.background1"),
@@ -2435,8 +2451,6 @@ impl Workbench {
             secondary_cursor: self.color("editorMultiCursor.secondary.foreground"),
             selection: self.color(if focused { "editor.selectionBackground" } else { "editor.inactiveSelectionBackground" }),
         };
-        // currentLineHighlight.css: high contrast draws the exact border 1px wide.
-        let line_border_width = if self.theme.kind.is_high_contrast() { 1. } else { 2. };
         // editorOptions.ts: overtype input mode draws `overtypeCursorStyle`, else `cursorStyle`; only block and line are drawn.
         let cursor_style = match (self.overtype, editor.cursor_style_override) {
             (false, Some(style)) => json!(style),
@@ -2548,12 +2562,21 @@ impl Workbench {
                     .children(line_number_label(metrics.line_numbers, index, primary_line, editor.document().lines.len()).filter(|_| segment.first));
                 let mut current_line = div().absolute().inset_0();
                 if line_highlight && all_empty && (0..selections.len()).any(|cursor_index| editor.head_view_line(cursor_index) == view_line) {
-                    if let Some(background) = colors.line_background {
-                        current_line = current_line.bg(background);
-                    }
-                    if let Some(border) = colors.line_border {
-                        current_line = current_line.border(px(line_border_width)).border_color(border);
-                    }
+                    current_line = current_line
+                        .flex()
+                        .flex_row()
+                        .overflow_hidden()
+                        .rounded(px(6.))
+                        .child(div().w(gpui::relative(0.65)).h_full().bg(gpui::linear_gradient(
+                            90.,
+                            gpui::linear_color_stop(gpui::rgba(0xcba6f717), 0.),
+                            gpui::linear_color_stop(gpui::rgba(0x89b4fa08), 1.),
+                        )))
+                        .child(div().w(gpui::relative(0.35)).h_full().bg(gpui::linear_gradient(
+                            90.,
+                            gpui::linear_color_stop(gpui::rgba(0x89b4fa08), 0.),
+                            gpui::linear_color_stop(gpui::rgba(0x89b4fa00), 1.),
+                        )));
                 }
                 // The text scrolls left under the fixed margin and current line border.
                 let mut content = div().absolute().top_0().bottom_0().right_0().left(px(-scroll_left - shift));
@@ -2874,16 +2897,16 @@ impl Workbench {
                             ))
                             .shadow(vec![
                                 gpui::BoxShadow {
-                                    color: gpui::rgba(0xcba6f799).into(),
+                                    color: gpui::rgba(0xcba6f7cc).into(),
                                     offset: point(px(0.), px(0.)),
-                                    blur_radius: px(4.5),
+                                    blur_radius: px(6.),
                                     spread_radius: px(0.),
                                     inset: false,
                                 },
                                 gpui::BoxShadow {
-                                    color: gpui::rgba(0x89b4fa66).into(),
+                                    color: gpui::rgba(0x89b4fa8c).into(),
                                     offset: point(px(0.), px(0.)),
-                                    blur_radius: px(1.5),
+                                    blur_radius: px(2.),
                                     spread_radius: px(0.),
                                     inset: false,
                                 },
@@ -3472,7 +3495,7 @@ impl Workbench {
             lines.push((mark.range.start.line, mark.range.end.line));
         }
         let [(mut info_lines, info_color), (mut error_lines, error_color)] = self.keybinding_ruler_marks(editor);
-        let [(mut marker_info_lines, marker_info), (mut marker_warning_lines, marker_warning), (mut marker_error_lines, marker_error)] = self.marker_ruler_lines(editor);
+        let [(mut marker_info_lines, _marker_info), (mut marker_warning_lines, _marker_warning), (mut marker_error_lines, _marker_error)] = self.marker_ruler_lines(editor);
         let mut quick_diff = self.quick_diff_ruler_lines(editor);
         let [(mut resolved_lines, resolved), (mut unresolved_lines, unresolved), (mut draft_lines, draft)] = self.comment_ruler_lines(editor);
         let mut decoration_marks = self.text_decoration_ruler_marks(editor);
@@ -3908,10 +3931,7 @@ impl EditorMetrics {
 
 struct LineColors {
     number: Rgba,
-    active_number: Rgba,
     text: Rgba,
-    line_background: Option<Rgba>,
-    line_border: Option<Rgba>,
     selection_highlight: Option<Rgba>,
     selection_highlight_border: Option<Rgba>,
     guide: Rgba,
