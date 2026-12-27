@@ -1029,7 +1029,7 @@ impl Workbench {
                 // above the shortcuts, which a group 478px tall or less hides with their gap.
                 let toolbar = self.empty_group_toolbar(group, cx);
                 let shortcuts = (self.editor_groups.part_bounds.get().size.height > 478.).then(|| self.watermark_shortcuts(group, window, cx).unwrap_or_else(div));
-                let container = div().w_full().max_w(px(320.)).flex().flex_col().items_center().gap(px(24.)).child(self.watermark(256.)).children(shortcuts);
+                let container = div().w_full().max_w(px(420.)).flex().flex_col().items_center().gap(px(24.)).child(self.watermark(256.)).children(shortcuts);
                 let watermark = div().absolute().left_0().right_0().h_full().top(px(if toolbar.is_some() { 35. } else { 0. })).px(px(24.)).flex().flex_col().items_center().justify_center().child(container);
                 let empty = div()
                     .flex_1()
