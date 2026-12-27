@@ -764,7 +764,7 @@ pub struct Workbench {
     manage_hover_serial: usize,
     pub(super) run_btn_hovered: bool,
     pub(super) cpp_diagnostics_versions: std::collections::HashMap<String, u32>,
-    startup_intro_view: Option<Entity<StartupIntroView>>,
+    startup_intro_view: Option<gpui::Entity<StartupIntroView>>,
     /// Each view container title's `...`, the anchor of its menu.
     container_more_bounds: Rc<std::cell::RefCell<HashMap<&'static str, gpui::Bounds<gpui::Pixels>>>>,
     /// The container whose `...` opened the menu, with that menu's `context_menus_shown`.
