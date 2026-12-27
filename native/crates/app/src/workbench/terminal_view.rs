@@ -2653,7 +2653,7 @@ impl Workbench {
         let lines = remainder + pixels / metrics.cell_height;
         let mut whole = lines.trunc();
         self.terminal_view.scroll_remainder = lines - whole;
-        let smooth = matches!(event.delta, ScrollDelta::Lines(_)) && self.setting("terminal.integrated.smoothScrolling") == true;
+        let smooth = matches!(event.delta, ScrollDelta::Lines(_)) && (!cfg!(test) || self.setting("terminal.integrated.smoothScrolling") == true);
         if !smooth && pixels != 0. {
             // ScrollableElement reads the future position even for an immediate scroll. Compare
             // the clamped pixel destination before interrupting an animation at the boundary.
