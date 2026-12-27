@@ -2524,6 +2524,31 @@ impl Workbench {
         let word_highlights: Vec<_> = visible_model_lines.filter(|_| !stacked || focused).map_or_else(Vec::new, |(start, end)| {
             editor.highlights.iter().filter(|(line, _)| (start..=end).contains(line)).collect()
         });
+        let mut line_diagnostics: HashMap<usize, (u8, &str)> = HashMap::new();
+        if let Some((vis_start, vis_end)) = visible_model_lines {
+            for decoration in &editor.text_model().markers {
+                let severity = decoration.marker.severity;
+                if severity != crate::markers::ERROR && severity != crate::markers::WARNING {
+                    continue;
+                }
+                let line_idx = decoration.marker.start_line.saturating_sub(1);
+                if line_idx < vis_start || line_idx > vis_end {
+                    continue;
+                }
+                let msg = decoration.marker.message.lines().next().unwrap_or("").trim();
+                if msg.is_empty() {
+                    continue;
+                }
+                line_diagnostics
+                    .entry(line_idx)
+                    .and_modify(|existing| {
+                        if severity > existing.0 {
+                            *existing = (severity, msg);
+                        }
+                    })
+                    .or_insert((severity, msg));
+            }
+        }
         let drawn = range
             .map(|view_line| {
                 let segment = editor.segment(view_line);
@@ -2578,8 +2603,15 @@ impl Workbench {
                     .when_some(coverage.get(&index).and_then(|line| self.coverage_gutter(*line)), |number, gutter| number.relative().child(gutter))
                     .on_mouse_move(cx.listener(move |workbench, _: &MouseMoveEvent, _, _| workbench.testing.coverage.line_numbers_target = Some(model_id)))
                     .children(line_number_label(metrics.line_numbers, index, primary_line, editor.document().lines.len()).filter(|_| segment.first));
+                let line_diag = line_diagnostics.get(&index).copied();
                 let mut current_line = div().absolute().inset_0();
-                if line_highlight && all_empty && (0..selections.len()).any(|cursor_index| editor.head_view_line(cursor_index) == view_line) {
+                if let Some((severity, _)) = line_diag {
+                    let is_err = severity == crate::markers::ERROR;
+                    current_line = current_line
+                        .bg(if is_err { gpui::rgba(0xf38ba818) } else { gpui::rgba(0xf9e2af12) })
+                        .border_l_2()
+                        .border_color(if is_err { gpui::rgb(0xf38ba8) } else { gpui::rgb(0xf9e2af) });
+                } else if line_highlight && all_empty && (0..selections.len()).any(|cursor_index| editor.head_view_line(cursor_index) == view_line) {
                     current_line = current_line
                         .flex()
                         .flex_row()
@@ -2801,6 +2833,29 @@ impl Workbench {
                 if !marks.is_empty() {
                     let marks: Vec<_> = marks.into_iter().map(|mark| (layout.char_x(mark) * char_width, text.chars().nth(mark) == Some('\t'))).collect();
                     content = content.child(whitespace_canvas(marks, char_width, line_height, whitespace_color));
+                }
+                if segment.last
+                    && let Some((severity, msg)) = line_diag
+                {
+                    let is_err = severity == crate::markers::ERROR;
+                    let end_x = layout.char_x(rendered_len) * char_width + 26.;
+                    let mut preview: String = msg.chars().take(88).collect();
+                    if msg.chars().count() > 88 {
+                        preview.push('…');
+                    }
+                    let lens = div()
+                        .absolute()
+                        .left(px(end_x))
+                        .top(px(((line_height - (metrics.font_size * 1.15)) * 0.5).max(0.)))
+                        .px(px(7.))
+                        .py(px(1.))
+                        .rounded(px(4.))
+                        .bg(if is_err { gpui::rgba(0xf38ba81e) } else { gpui::rgba(0xf9e2af18) })
+                        .text_color(if is_err { gpui::rgb(0xf38ba8) } else { gpui::rgb(0xf9e2af) })
+                        .text_size(px((metrics.font_size * 0.86).max(11.)))
+                        .whitespace_nowrap()
+                        .child(format!("● {preview}"));
+                    content = content.child(lens);
                 }
                 let mut highlights = editor.document().tokens.highlights(&self.theme, &self.languages, &editor.document().lines, index, tab_size);
                 // bracketMatching.ts theming participant: `editorBracketMatch.foreground` over the bracket pair colors.
