@@ -1630,6 +1630,7 @@ impl Workbench {
         let editor_origin = self.text_area_bounds.get().origin;
         let middle_scroll_dot = self.middle_scroll_dot(point(px(editor_origin.x), px(editor_origin.y)));
         let middle_scrolling = middle_scroll_dot.is_some();
+        let smooth_scrolling_active = self.smooth_scrolling.is_some();
         let selecting = self.selecting_text.is_some() && self.text_drag.is_none();
         let drag_scrolling = self.drag_scrolling.is_some();
         let content_right = metrics.content_left() + self.editors.viewport.width - if minimap_width > 0. && margin_shift == 0. { 0. } else { vertical_scrollbar_width };
@@ -1791,6 +1792,10 @@ impl Workbench {
                                 }
                             });
                             window.request_animation_frame();
+                        }
+                        if smooth_scrolling_active && scrolled.update(cx, |workbench, cx| workbench.smooth_scroll_frame(cx)) {
+                            window.request_animation_frame();
+                            super::part_view::redraw_after_frame(window, cx);
                         }
                     },
                 )
