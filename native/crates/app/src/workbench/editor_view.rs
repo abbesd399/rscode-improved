@@ -1786,6 +1786,7 @@ impl Workbench {
                         }
                         if middle_scrolling && scrolled.update(cx, |workbench, cx| workbench.middle_scroll_frame(cx)) {
                             // observeWindowMousePos: the pointer anywhere in the window steers the session.
+                            let scrolled = scrolled.clone();
                             window.on_mouse_event(move |event: &MouseMoveEvent, phase, _, cx| {
                                 if phase == DispatchPhase::Bubble {
                                     scrolled.update(cx, |workbench, _| workbench.middle_scroll_mouse_moved(event.position));
