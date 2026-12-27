@@ -2116,6 +2116,15 @@ impl Workbench {
         }
     }
 
+    /// Lightweight per-frame scroll update used mid-animation: skips IPC, extension-host
+    /// CodeLens/InlayHints churn, and scrollbar timer respawning until scrolling settles.
+    pub(super) fn editor_scrolled_frame(&mut self, cx: &mut Context<Self>) {
+        self.sync_active_diff_scroll();
+        self.sync_locked_scroll();
+        self.scrollbars.set_shown(true, cx.background_executor().now());
+        self.notify_editor_view(cx);
+    }
+
     /// scrollableElement.ts `_onDidScroll`: the scrollbars show, and the host hears of new visible lines.
     pub(super) fn editor_scrolled(&mut self, cx: &mut Context<Self>) {
         self.sync_active_diff_scroll();
@@ -2496,9 +2505,12 @@ impl Workbench {
             Some(((segment_left + left) * char_width, (segment_left + right) * char_width + if line_break { char_width } else { 0. }))
         };
         let mut fold_starts = HashMap::new();
-        for (range, decoration) in editor.folding.regions.ranges().iter().zip(editor.folding.decorations()) {
-            if decoration != FoldDecoration::Hidden {
-                fold_starts.insert(range.start - 1, decoration == FoldDecoration::Collapsed);
+        if let Some((vis_start, vis_end)) = visible_model_lines {
+            for (range, decoration) in editor.folding.regions.ranges().iter().zip(editor.folding.decorations()) {
+                let line_idx = range.start - 1;
+                if line_idx >= vis_start && line_idx <= vis_end && decoration != FoldDecoration::Hidden {
+                    fold_starts.insert(line_idx, decoration == FoldDecoration::Collapsed);
+                }
             }
         }
         let decorations = visible_model_lines.map_or_else(Vec::new, |(start, end)| Self::decorations_on(editor, start..=end));
