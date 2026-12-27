@@ -89,8 +89,10 @@ impl Workbench {
         running.applied = editor.scroll;
         if done {
             self.smooth_scrolling = None;
+            self.editor_scrolled(cx);
+        } else {
+            self.editor_scrolled_frame(cx);
         }
-        self.editor_scrolled(cx);
         !done
     }
 }
