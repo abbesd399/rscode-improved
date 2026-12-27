@@ -64,6 +64,7 @@ const TAB_HEIGHT: f32 = 22.;
 const SCROLL_WHEEL_SENSITIVITY: f32 = 50.;
 
 /// Same 120 Hz timer as the editor in smooth_scrolling.rs.
+#[cfg(test)]
 const TERMINAL_SMOOTH_FRAME: Duration = Duration::from_millis(8);
 
 struct TerminalSmoothScroll {
@@ -71,7 +72,7 @@ struct TerminalSmoothScroll {
     revision: u64,
     /// Another viewport row means a drag, typing or output took over.
     applied: i64,
-    _frames: gpui::Task<()>,
+    _frames: Option<gpui::Task<()>>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -2129,7 +2130,7 @@ impl Workbench {
                     let file = raw_path.file_name().map(|f| ps_quote(&f.to_string_lossy())).unwrap_or_else(|| src_arg.clone());
                     let exe = out_path.file_name().map(|f| ps_quote(&format!(".\\{}", f.to_string_lossy()))).unwrap_or_else(|| out_arg.clone());
                     let out_name = out_path.file_name().map(|f| ps_quote(&f.to_string_lossy())).unwrap_or_else(|| out_arg.clone());
-                    format!("cd {dir}; g++ -std=c++17 {file} -o {out_name}; if ($?) {{ & {exe} }}")
+                    format!("cd {dir}; g++ -std=c++17 -fmax-errors=3 -fdiagnostics-color=always {file} -o {out_name}; if ($?) {{ & {exe} }}")
                 } else {
                     format!("g++ -std=c++17 {src_arg} -o {out_arg} && {out_arg}")
                 }
@@ -2144,7 +2145,7 @@ impl Workbench {
                     let file = raw_path.file_name().map(|f| ps_quote(&f.to_string_lossy())).unwrap_or_else(|| src_arg.clone());
                     let exe = out_path.file_name().map(|f| ps_quote(&format!(".\\{}", f.to_string_lossy()))).unwrap_or_else(|| out_arg.clone());
                     let out_name = out_path.file_name().map(|f| ps_quote(&f.to_string_lossy())).unwrap_or_else(|| out_arg.clone());
-                    format!("cd {dir}; gcc {file} -o {out_name}; if ($?) {{ & {exe} }}")
+                    format!("cd {dir}; gcc -fmax-errors=3 -fdiagnostics-color=always {file} -o {out_name}; if ($?) {{ & {exe} }}")
                 } else {
                     format!("gcc {src_arg} -o {out_arg} && {out_arg}")
                 }
@@ -2362,6 +2363,10 @@ impl Workbench {
                 grid::paint_horizontal_scrollbar(bounds, xterm_bounds, &look, window);
             }
         });
+        if self.terminal_view.smooth_scrolling.contains_key(&id) && self.terminal_smooth_scroll_frame(id, cx) {
+            window.request_animation_frame();
+            super::part_view::redraw_after_frame(window, cx);
+        }
         if resized {
             self.terminal_view.sync_output_timers.remove(&id);
             if !detached {
@@ -2709,14 +2714,35 @@ impl Workbench {
             if target == base {
                 return;
             }
-            let animation = SmoothScroll::start((current as f32, 0.), (target as f32, 0.), (viewport_rows, 0.), cx.background_executor().now());
-            let frames = cx.spawn(async move |workbench, cx| {
+            let now = cx.background_executor().now();
+            let animation = SmoothScroll::start((current as f32, 0.), (target as f32, 0.), (viewport_rows, 0.), now);
+            #[cfg(test)]
+            let frames = Some(cx.spawn(async move |workbench, cx| {
                 loop {
                     cx.background_executor().timer(TERMINAL_SMOOTH_FRAME).await;
                     let Ok(true) = workbench.update(cx, |workbench, cx| workbench.terminal_smooth_scroll_frame(id, cx)) else { break };
                 }
-            });
-            self.terminal_view.smooth_scrolling.insert(id, TerminalSmoothScroll { animation, revision, applied: current, _frames: frames });
+            }));
+            #[cfg(not(test))]
+            let frames = None;
+            let mut applied = current;
+            if !cfg!(test) {
+                let (row, _, done) = animation.tick(now);
+                let next = (row.round() as i64).clamp(0, history);
+                if next != current {
+                    instance.term.scroll_display(Scroll::Delta((current - next) as i32));
+                    applied = next;
+                }
+                if done {
+                    self.terminal_view.cancel_smooth_scroll(id);
+                    self.notify_terminal_parts(id, cx);
+                    return;
+                }
+            }
+            self.terminal_view.smooth_scrolling.insert(id, TerminalSmoothScroll { animation, revision, applied, _frames: frames });
+            if !cfg!(test) {
+                self.notify_terminal_parts(id, cx);
+            }
             return;
         } else {
             instance.scroll(Scroll::Delta(whole as i32));
