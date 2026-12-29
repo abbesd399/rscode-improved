@@ -78,8 +78,8 @@ pub fn detect_windows(configured: &Value, env: &HashMap<String, String>, wsl_dis
     let system32 = system32(env);
     let home_drive = env_var(env, "HOMEDRIVE");
     let mut entries = vec![
-        ("PowerShell".to_owned(), json!({ "source": "PowerShell", "icon": "terminal-powershell", "isAutoDetected": true })),
-        ("Windows PowerShell".to_owned(), json!({ "path": format!("{system32}\\WindowsPowerShell\\v1.0\\powershell.exe"), "icon": "terminal-powershell", "isAutoDetected": true })),
+        ("PowerShell".to_owned(), json!({ "source": "PowerShell", "args": ["-NoLogo"], "icon": "terminal-powershell", "isAutoDetected": true })),
+        ("Windows PowerShell".to_owned(), json!({ "path": format!("{system32}\\WindowsPowerShell\\v1.0\\powershell.exe"), "args": ["-NoLogo"], "icon": "terminal-powershell", "isAutoDetected": true })),
         ("Git Bash".to_owned(), json!({ "source": "Git Bash", "icon": "terminal-git-bash", "isAutoDetected": true })),
         ("Command Prompt".to_owned(), json!({ "path": format!("{system32}\\cmd.exe"), "icon": "terminal-cmd", "isAutoDetected": true })),
         ("Cygwin".to_owned(), json!({ "path": [format!("{home_drive}\\cygwin64\\bin\\bash.exe"), format!("{home_drive}\\cygwin\\bin\\bash.exe")], "args": ["--login"], "isAutoDetected": true })),
@@ -157,9 +157,40 @@ fn parse_wsl_distros(output: &[u8]) -> Vec<String> {
 
 static WSL_DISTROS: OnceLock<Vec<String>> = OnceLock::new();
 
-/// Lists the WSL distros on a thread of its own, so `wsl_distros` finds them done.
+static CACHED_WIN_PROFILES: std::sync::LazyLock<std::sync::Mutex<Option<(String, bool, Vec<Profile>)>>> =
+    std::sync::LazyLock::new(|| std::sync::Mutex::new(None));
+
+/// Cached Windows profile detection: avoids scanning Program Files, WindowsApps, and PATH on the UI thread
+/// every time a terminal opens or Run Code is clicked.
+pub fn detect_windows_cached(configured: &Value, use_wsl: bool) -> Vec<Profile> {
+    let key = serde_json::to_string(configured).unwrap_or_default();
+    if let Some((cached_key, cached_wsl, cached_profiles)) = CACHED_WIN_PROFILES.lock().unwrap().as_ref() {
+        if *cached_key == key && *cached_wsl == use_wsl {
+            return cached_profiles.clone();
+        }
+    }
+    let wsl = if use_wsl { wsl_distros() } else { Vec::new() };
+    let env: HashMap<String, String> = std::env::vars().collect();
+    let profiles = detect_windows(configured, &env, &wsl);
+    *CACHED_WIN_PROFILES.lock().unwrap() = Some((key, use_wsl, profiles.clone()));
+    profiles
+}
+
+/// Lists the WSL distros and pre-warms Windows shell profiles on a background thread so the first terminal opens instantly.
 pub fn prefetch_wsl_distros() {
-    std::thread::spawn(wsl_distros);
+    std::thread::spawn(|| {
+        let wsl = wsl_distros();
+        if cfg!(windows) {
+            let env: HashMap<String, String> = std::env::vars().collect();
+            let default_cfg = Value::Null;
+            let key = serde_json::to_string(&default_cfg).unwrap_or_default();
+            let profiles = detect_windows(&default_cfg, &env, &wsl);
+            let mut slot = CACHED_WIN_PROFILES.lock().unwrap();
+            if slot.is_none() {
+                *slot = Some((key, true, profiles));
+            }
+        }
+    });
 }
 
 /// The installed WSL distros, listed once per process: a call while the prefetch runs waits for it.
