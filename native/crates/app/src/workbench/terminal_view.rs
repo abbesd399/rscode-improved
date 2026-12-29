@@ -998,8 +998,8 @@ impl Workbench {
     fn terminal_profiles(&self) -> Vec<Profile> {
         let configured = self.setting(&profiles::setting("profiles"));
         if cfg!(windows) {
-            let wsl = if self.setting("terminal.integrated.useWslProfiles") == false { Vec::new() } else { profiles::wsl_distros() };
-            return profiles::detect_windows(&configured, &std::env::vars().collect(), &wsl);
+            let use_wsl = self.setting("terminal.integrated.useWslProfiles") != false;
+            return profiles::detect_windows_cached(&configured, use_wsl);
         }
         let shells = std::fs::read_to_string("/etc/shells").unwrap_or_default();
         profiles::detect(&configured, &shells, std::env::var("PATH").ok().as_deref())
@@ -2130,9 +2130,9 @@ impl Workbench {
                     let file = raw_path.file_name().map(|f| ps_quote(&f.to_string_lossy())).unwrap_or_else(|| src_arg.clone());
                     let exe = out_path.file_name().map(|f| ps_quote(&format!(".\\{}", f.to_string_lossy()))).unwrap_or_else(|| out_arg.clone());
                     let out_name = out_path.file_name().map(|f| ps_quote(&f.to_string_lossy())).unwrap_or_else(|| out_arg.clone());
-                    format!("cd {dir}; g++ -std=c++17 -fmax-errors=3 -fdiagnostics-color=always {file} -o {out_name}; if ($?) {{ & {exe} }}")
+                    format!("cd {dir}; g++ -std=c++17 -O0 -pipe -fmax-errors=3 -fdiagnostics-color=always {file} -o {out_name}; if ($?) {{ & {exe} }}")
                 } else {
-                    format!("g++ -std=c++17 {src_arg} -o {out_arg} && {out_arg}")
+                    format!("g++ -std=c++17 -O0 -pipe {src_arg} -o {out_arg} && {out_arg}")
                 }
             }
             Some("c") => {
@@ -2145,9 +2145,9 @@ impl Workbench {
                     let file = raw_path.file_name().map(|f| ps_quote(&f.to_string_lossy())).unwrap_or_else(|| src_arg.clone());
                     let exe = out_path.file_name().map(|f| ps_quote(&format!(".\\{}", f.to_string_lossy()))).unwrap_or_else(|| out_arg.clone());
                     let out_name = out_path.file_name().map(|f| ps_quote(&f.to_string_lossy())).unwrap_or_else(|| out_arg.clone());
-                    format!("cd {dir}; gcc -fmax-errors=3 -fdiagnostics-color=always {file} -o {out_name}; if ($?) {{ & {exe} }}")
+                    format!("cd {dir}; gcc -O0 -pipe -fmax-errors=3 -fdiagnostics-color=always {file} -o {out_name}; if ($?) {{ & {exe} }}")
                 } else {
-                    format!("gcc {src_arg} -o {out_arg} && {out_arg}")
+                    format!("gcc -O0 -pipe {src_arg} -o {out_arg} && {out_arg}")
                 }
             }
             _ => instance.prepare_path_for_shell(&path),
