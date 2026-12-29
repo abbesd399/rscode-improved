@@ -2124,7 +2124,7 @@ impl Workbench {
                 let out_path = if cfg!(target_os = "windows") { raw_path.with_extension("exe") } else { raw_path.with_extension("out") };
                 let src_arg = instance.prepare_path_for_shell(&path);
                 let out_arg = instance.prepare_path_for_shell(&out_path.to_string_lossy());
-                if cfg!(target_os = "windows") && src_arg.starts_with('\'') {
+                if cfg!(target_os = "windows") && (src_arg.starts_with('\'') || src_arg.starts_with("& '")) {
                     let ps_quote = |s: &str| format!("'{}'", s.replace("\\\\", "\\").replace('\'', "''"));
                     let dir = raw_path.parent().map(|p| ps_quote(&p.to_string_lossy())).unwrap_or_else(|| "'.'".into());
                     let file = raw_path.file_name().map(|f| ps_quote(&f.to_string_lossy())).unwrap_or_else(|| src_arg.clone());
@@ -2139,7 +2139,7 @@ impl Workbench {
                 let out_path = if cfg!(target_os = "windows") { raw_path.with_extension("exe") } else { raw_path.with_extension("out") };
                 let src_arg = instance.prepare_path_for_shell(&path);
                 let out_arg = instance.prepare_path_for_shell(&out_path.to_string_lossy());
-                if cfg!(target_os = "windows") && src_arg.starts_with('\'') {
+                if cfg!(target_os = "windows") && (src_arg.starts_with('\'') || src_arg.starts_with("& '")) {
                     let ps_quote = |s: &str| format!("'{}'", s.replace("\\\\", "\\").replace('\'', "''"));
                     let dir = raw_path.parent().map(|p| ps_quote(&p.to_string_lossy())).unwrap_or_else(|| "'.'".into());
                     let file = raw_path.file_name().map(|f| ps_quote(&f.to_string_lossy())).unwrap_or_else(|| src_arg.clone());
