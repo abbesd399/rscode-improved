@@ -2602,6 +2602,25 @@ impl Workbench {
                     .when(metrics.line_numbers == LineNumbers::Relative && is_active_line, |number| number.text_left())
                     // testing.css `.coverage-deco-gutter::before`: the fill sits under the number.
                     .when_some(coverage.get(&index).and_then(|line| self.coverage_gutter(*line)), |number, gutter| number.relative().child(gutter))
+                    .when_some(line_diagnostics.get(&index).map(|(sev, _)| *sev).filter(|_| segment.first), |number, severity| {
+                        let is_err = severity == crate::markers::ERROR;
+                        let dot_color = if is_err { gpui::rgb(0xf14c4c) } else { gpui::rgb(0xe5c07b) };
+                        let num_color = if is_err { gpui::rgb(0xff7b72) } else { gpui::rgb(0xe5c07b) };
+                        number
+                            .relative()
+                            .text_color(num_color)
+                            .when(is_err, |n| n.font_weight(FontWeight::SEMIBOLD))
+                            .child(
+                                div()
+                                    .absolute()
+                                    .left(px(4.))
+                                    .top(px(((line_height - 6.) * 0.5).max(0.)))
+                                    .w(px(6.))
+                                    .h(px(6.))
+                                    .rounded_full()
+                                    .bg(dot_color),
+                            )
+                    })
                     .on_mouse_move(cx.listener(move |workbench, _: &MouseMoveEvent, _, _| workbench.testing.coverage.line_numbers_target = Some(model_id)))
                     .children(line_number_label(metrics.line_numbers, index, primary_line, editor.document().lines.len()).filter(|_| segment.first));
                 let line_diag = line_diagnostics.get(&index).map(|(sev, msg)| (*sev, msg.as_str()));
@@ -2839,23 +2858,44 @@ impl Workbench {
                     && let Some((severity, msg)) = line_diag
                 {
                     let is_err = severity == crate::markers::ERROR;
-                    let end_x = layout.char_x(rendered_len) * char_width + 26.;
-                    let mut preview: String = msg.chars().take(88).collect();
-                    if msg.chars().count() > 88 {
+                    let clean_msg = msg
+                        .strip_prefix("error: ")
+                        .or_else(|| msg.strip_prefix("Error: "))
+                        .or_else(|| msg.strip_prefix("warning: ") )
+                        .or_else(|| msg.strip_prefix("Warning: "))
+                        .unwrap_or(msg)
+                        .trim();
+                    let end_x = layout.char_x(rendered_len) * char_width + 28.;
+                    let mut preview: String = clean_msg.chars().take(92).collect();
+                    if clean_msg.chars().count() > 92 {
                         preview.push('…');
                     }
+                    let glyph = if is_err { "✕" } else { "⚠" };
+                    let badge_h = (line_height - 2.).max(16.);
                     let lens = div()
                         .absolute()
                         .left(px(end_x))
-                        .top(px(((line_height - (metrics.font_size * 1.15)) * 0.5).max(0.)))
-                        .px(px(7.))
-                        .py(px(1.))
+                        .top(px(((line_height - badge_h) * 0.5).max(0.)))
+                        .h(px(badge_h))
+                        .px(px(8.))
+                        .flex()
+                        .items_center()
+                        .gap(px(6.))
                         .rounded(px(4.))
-                        .bg(if is_err { gpui::rgba(0xf38ba81e) } else { gpui::rgba(0xf9e2af18) })
-                        .text_color(if is_err { gpui::rgb(0xf38ba8) } else { gpui::rgb(0xf9e2af) })
-                        .text_size(px((metrics.font_size * 0.86).max(11.)))
+                        .border_1()
+                        .border_color(if is_err { gpui::rgba(0xf14c4c48) } else { gpui::rgba(0xe5c07b42) })
+                        .border_l_2()
+                        .bg(if is_err { gpui::rgba(0x4a1d24d8) } else { gpui::rgba(0x42351bd8) })
+                        .text_color(if is_err { gpui::rgb(0xff9b9b) } else { gpui::rgb(0xf5d78e) })
+                        .text_size(px((metrics.font_size * 0.86).max(11.5)))
                         .whitespace_nowrap()
-                        .child(format!("● {preview}"));
+                        .child(
+                            div()
+                                .font_weight(FontWeight::BOLD)
+                                .text_color(if is_err { gpui::rgb(0xf14c4c) } else { gpui::rgb(0xe5c07b) })
+                                .child(glyph),
+                        )
+                        .child(preview);
                     content = content.child(lens);
                 }
                 let mut highlights = editor.document().tokens.highlights(&self.theme, &self.languages, &editor.document().lines, index, tab_size);
