@@ -1482,31 +1482,37 @@ impl Workbench {
             });
         })
         .detach();
-        cx.on_app_quit(|workbench, _| {
-            workbench.store_explorer_view_state();
-            workbench.store_scm_repositories_view_state();
-            workbench.store_scm_view_state();
-            workbench.store_editor_view_states();
-            workbench.save_editor_part_state();
-            workbench.save_pending_comments();
-            workbench.persist_terminal_state();
-            workbench.flush_environment_collections();
-            workbench.store_editor_resolver_cache();
-            workbench.store_active_side_bar_container();
-            workbench.save_named_layout_on_shutdown();
+        let quit_flushed = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let quit_flushed_for_release = quit_flushed.clone();
+        cx.on_app_quit(move |workbench, _| {
+            if !quit_flushed.swap(true, std::sync::atomic::Ordering::AcqRel) {
+                workbench.store_explorer_view_state();
+                workbench.store_scm_repositories_view_state();
+                workbench.store_scm_view_state();
+                workbench.store_editor_view_states();
+                workbench.save_editor_part_state();
+                workbench.save_pending_comments();
+                workbench.persist_terminal_state();
+                workbench.flush_environment_collections();
+                workbench.store_editor_resolver_cache();
+                workbench.store_active_side_bar_container();
+                workbench.save_named_layout_on_shutdown();
+            }
             async {}
         })
         .detach();
-        cx.on_release(|workbench, cx| {
+        cx.on_release(move |workbench, cx| {
             workbench.extension_locks.dispose(cx);
-            workbench.flush_environment_collections();
-            workbench.store_explorer_view_state();
-            workbench.store_scm_repositories_view_state();
-            workbench.store_scm_view_state();
-            workbench.store_editor_view_states();
-            workbench.store_editor_resolver_cache();
-            workbench.store_active_side_bar_container();
-            workbench.save_named_layout_on_shutdown();
+            if !quit_flushed_for_release.swap(true, std::sync::atomic::Ordering::AcqRel) {
+                workbench.flush_environment_collections();
+                workbench.store_explorer_view_state();
+                workbench.store_scm_repositories_view_state();
+                workbench.store_scm_view_state();
+                workbench.store_editor_view_states();
+                workbench.store_editor_resolver_cache();
+                workbench.store_active_side_bar_container();
+                workbench.save_named_layout_on_shutdown();
+            }
         })
         .detach();
         workbench.native_title_bar = workbench.setting("window.titleBarStyle") == "native";
