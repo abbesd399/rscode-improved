@@ -2609,7 +2609,7 @@ impl Workbench {
                         number
                             .relative()
                             .text_color(num_color)
-                            .when(is_err, |n| n.font_weight(FontWeight::SEMIBOLD))
+                            .when(is_err, |n| n.font_weight(gpui::FontWeight::SEMIBOLD))
                             .child(
                                 div()
                                     .absolute()
@@ -2891,7 +2891,7 @@ impl Workbench {
                         .whitespace_nowrap()
                         .child(
                             div()
-                                .font_weight(FontWeight::BOLD)
+                                .font_weight(gpui::FontWeight::BOLD)
                                 .text_color(if is_err { gpui::rgb(0xf14c4c) } else { gpui::rgb(0xe5c07b) })
                                 .child(glyph),
                         )
