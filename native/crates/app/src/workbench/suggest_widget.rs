@@ -833,7 +833,7 @@ impl Workbench {
             .child(right)
     }
 
-    fn suggest_rows(&self, font: EditorFont, height: f32, with_status_bar: bool, cx: &mut Context<Self>) -> impl IntoElement {
+    fn suggest_rows(&self, font: EditorFont, height: f32, _with_status_bar: bool, cx: &mut Context<Self>) -> impl IntoElement {
         let visible = ((height / font.line_height).floor() as usize).max(1);
         let (top, focused) = (self.suggest.widget.top, self.suggest.widget.focused);
         let frozen = self.suggest_widget_frozen();
@@ -857,7 +857,7 @@ impl Workbench {
             .flex_col()
             .size_full()
             .child(measure);
-        let shown = items.len();
+        let _shown = items.len();
         for (offset, item) in items.into_iter().enumerate() {
             let index = top + offset;
             let row = self.suggest_row(font, &item, index, focused == Some(index), frozen, cx);
@@ -928,7 +928,7 @@ impl Workbench {
             .cursor_pointer()
             .text_color(foreground)
             .when(focused, |row| {
-                let sel_bg = if self.theme.kind.is_dark() && !self.theme.kind.is_high_contrast() {
+                let sel_bg = if self.theme.kind == crate::theme::ThemeKind::Dark {
                     gpui::rgba(0x264f78ee).into()
                 } else {
                     self.color("editorSuggestWidget.selectedBackground")
