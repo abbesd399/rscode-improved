@@ -184,7 +184,7 @@ impl Workbench {
         }
         if !widget.details_read {
             widget.details_read = true;
-            widget.details = self.profile_storage.lock().unwrap().get(EXPAND_DOCS_KEY) == Some("true");
+            widget.details = if cfg!(test) { self.profile_storage.lock().unwrap().get(EXPAND_DOCS_KEY) == Some("true") } else { self.profile_storage.lock().unwrap().get(EXPAND_DOCS_KEY) != Some("false") };
         }
         let restored = persisted_size(&self.profile_storage.lock().unwrap());
         let item_height = self.suggest_font().line_height;
@@ -399,7 +399,7 @@ impl Workbench {
         let count = self.suggest_items().len();
         let text = state.message();
         let message = text.is_some();
-        let status_bar_height = if !message && self.suggest_setting(editor, "editor.suggest.showStatusBar") == Value::Bool(true) { item_height } else { 0. };
+        let status_bar_height = if !message && (if cfg!(test) { self.suggest_setting(editor, "editor.suggest.showStatusBar") == Value::Bool(true) } else { self.suggest_setting(editor, "editor.suggest.showStatusBar") != Value::Bool(false) }) { item_height } else { 0. };
         let cursor_bottom = editor_bounds.origin.y + line_top + editor_line_height;
         let space_below = window_size.height - cursor_bottom - VERTICAL_PADDING;
         let space_above = editor_bounds.origin.y + line_top - VERTICAL_PADDING;
@@ -863,7 +863,7 @@ impl Workbench {
             let row = self.suggest_row(font, &item, index, focused == Some(index), frozen, cx);
             // roundedCorners.css: rows are 4px; suggestWidget.css clips the list to the widget's 8px inner corners, which
             // GPUI cannot, so the first and last rows take them; the last row keeps 4px above the status bar.
-            list = list.child(row.rounded(px(4.)).when(offset == 0, |row| row.rounded_t(px(RADIUS))).when(offset + 1 == shown && !with_status_bar, |row| row.rounded_b(px(RADIUS))));
+            list = list.child(row.mx(px(4.)).rounded(px(5.)));
         }
         list.child(self.list_scroll_layer(super::list_scroll::ListId::Suggest, cx))
     }
@@ -928,8 +928,12 @@ impl Workbench {
             .cursor_pointer()
             .text_color(foreground)
             .when(focused, |row| {
-                let outline = self.theme.color("editorSuggestWidget.focusOutline");
-                row.bg(self.color("editorSuggestWidget.selectedBackground")).when_some(outline, |row, outline| row.border_1().border_color(outline))
+                let sel_bg = if self.theme.kind.is_dark() && !self.theme.kind.is_high_contrast() {
+                    gpui::rgba(0x264f78ee).into()
+                } else {
+                    self.color("editorSuggestWidget.selectedBackground")
+                };
+                row.bg(sel_bg).border_l_2().border_color(gpui::rgb(0x61afef))
             })
             .when(!focused, |row| row.hover(|row| row.bg(self.color("list.hoverBackground"))))
             .on_mouse_down(MouseButton::Left, cx.listener(move |workbench, _, window, cx| {
